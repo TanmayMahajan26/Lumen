@@ -1,0 +1,28 @@
+// Typed client for the Lumen API. OWNER: C.
+export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+export async function get<T>(path: string): Promise<T> {
+  const r = await fetch(`${API}${path}`, { cache: "no-store" });
+  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  return r.json();
+}
+
+export async function post<T>(path: string, body: unknown): Promise<T> {
+  const r = await fetch(`${API}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  return r.json();
+}
+
+export type Row = {
+  company: string; sector: string | null; p: number; band: [number, number];
+  abstained: boolean; n_claims: number; verdict: string;
+};
+export type Claim = { text: string; doc_id: string; chunk_id: string; quote: string; stance: string; agent: string };
+export type Verdict = { item_id: string; allowed: boolean; injection: boolean; injection_spans: string[]; rumour_score: number; reasons: string[] };
+export type FeedResult = { verdict: Verdict; rerun_companies: string[]; diffs: { company: string; before: number; after: number; why: string }[]; message: string };
+
+export const pct = (p: number) => `${Math.round(p * 100)}%`;

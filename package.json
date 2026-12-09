@@ -1,0 +1,10 @@
+{
+  "name": "lumen",
+  "private": true,
+  "workspaces": ["apps/web"],
+  "scripts": {
+    "dev:web": "npm --workspace @lumen/web run dev",
+    "build:web": "npm --workspace @lumen/web run build",
+    "dev:api": "uvicorn apps.api.main:app --reload --port 8000"
+  }
+}
