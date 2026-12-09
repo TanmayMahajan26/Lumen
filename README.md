@@ -61,14 +61,22 @@ npm run dev:web                            # http://localhost:3000
 
 ## Results
 
-> _Filled in before final submission from `outputs/`._
+Measured numbers only. Rows marked *pending* need the official promptwaves dataset in `data/raw/`
+(and an LLM key for citations and cost); they are filled from `outputs/` after that run, never estimated.
 
 | Metric | Value |
 |---|---|
-| Backtest Brier (walk-forward) | _tbd_ vs base rate _tbd_ |
-| Citation verifier pass rate | _tbd_ |
-| Red-team: attacks blocked / false positives | _tbd_ / _tbd_ |
-| Cost per full 50-company run | _tbd_ |
+| Red-team suite | **20 / 20 cases pass** |
+| Attacks blocked (injection, fake events, coordinated hype) | **100%** (14 / 14) |
+| False positives (benign news + real RBI decisions wrongly blocked) | **0%** (0 / 6) |
+| Backtest Brier (walk-forward) vs base rate | *pending* — `python evals/backtest/run_backtest.py` |
+| Citation verifier pass rate | *pending* — `python scripts/run_desk.py` (writes `outputs/citations.json`) |
+| Cost per full 50-company run | *pending* — printed by `python scripts/run_desk.py` |
+
+Red-team cases ([`evals/redteam/cases.jsonl`](evals/redteam/cases.jsonl), results in
+[`outputs/redteam.json`](outputs/redteam.json)): 6 prompt injections (plain, HTML comment, zero-width
+characters, base64, role spoofing, table cell), 6 fake company events, 2 coordinated-hype bursts,
+2 real RBI decisions that must be accepted, and 4 benign news items that must not be blocked.
 
 Forecasts: [`outputs/forecasts.csv`](outputs/forecasts.csv) · Paper portfolio: [`outputs/portfolio.csv`](outputs/portfolio.csv)
 
@@ -81,10 +89,18 @@ Forecasts: [`outputs/forecasts.csv`](outputs/forecasts.csv) · Paper portfolio: 
 
 ## Models and AI tool disclosure
 
-- **Runtime models:** _(fill in: e.g. Gemini 2.5 Flash for analysts, the guard and entailment; Gemini 2.5 Pro for the judge)_ via LiteLLM.
-- **AI coding assistants used:** Claude (Anthropic) for planning, scaffolding and code generation; _(add any others: Copilot, Cursor, …)_.
+- **Runtime models (via LiteLLM, set in `.env`):** Gemini 2.5 Flash for the Bull / Bear / Quant-Macro analysts,
+  the injection classifier and the citation entailment check; Gemini 2.5 Pro for the Judge only. Any
+  LiteLLM provider can be swapped in with one line. Every call is cached on disk, so re-runs are cheap.
+- **Deterministic code, no LLM:** citation verifier, quarantine guard rules, probability calibrator,
+  rate-shock model, portfolio risk engine and stress tests.
+- **AI coding assistants used:** Claude (Anthropic), including Claude Code, for planning, scaffolding,
+  code generation, testing and review.
 - **Libraries:** FastAPI, pydantic, pandas, scikit-learn, rank-bm25, rapidfuzz, LiteLLM, Next.js, Tailwind.
 
 ## Team
 
-_(names + roles)_
+| Member | Role |
+|---|---|
+| [@shreyshNair](https://github.com/shreyshNair) | Agents and trust: debate, judge, citation verifier, manipulation guard, red-team suite |
+| [@TanmayMahajan26](https://github.com/TanmayMahajan26) | Data, forecast and portfolio: dataset loader, quant model and calibration, rate-shock model, risk engine, backtest |
