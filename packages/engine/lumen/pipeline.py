@@ -23,11 +23,13 @@ from lumen.forecast.calibrate import Calibrator
 from lumen.forecast.macro import describe, parse_rate_change, rate_tilt
 from lumen.forecast.research import QuantResearch, run_research
 from lumen.guard import injection
+from lumen.guard import manipulation as manip
 from lumen.guard.manipulation import assess, infer_company
 from lumen.guard.quarantine import Quarantine
 from lumen.ingest.chunker import chunk_document
-from lumen.ingest.loaders import (feed_item_to_document, load_documents, load_earnings, load_prices,
-                                  load_sectors)
+from lumen.ingest.live import fetch_snapshot, has_snapshot
+from lumen.ingest.loaders import (feed_item_to_document, load_company_names, load_documents, load_earnings,
+                                  load_prices, load_sectors)
 from lumen.portfolio.construct import build, stress
 from lumen.retrieval.bm25 import EvidenceStore
 from lumen.schemas import (Claim, FeedItem, FeedResult, Forecast, ForecastDiff, GuardVerdict, PortfolioReport,
@@ -66,9 +68,17 @@ class Desk:
     # ------------------------------------------------------------------ load
     @classmethod
     def load(cls, use_llm: bool = True) -> "Desk":
+        if config.LIVE_FETCH and not has_snapshot(config.DATA_RAW):
+            try:
+                load_prices()
+            except FileNotFoundError:  # no data at all: take a live snapshot (yfinance + RBI)
+                log.warning("No market data in %s - fetching a live NSE snapshot", config.DATA_RAW)
+                fetch_snapshot(config.DATA_RAW)
         prices = load_prices()
         docs = load_documents()
         sectors = load_sectors()
+        manip.COMPANY_NAMES.clear()
+        manip.COMPANY_NAMES.update({n: c for c, n in load_company_names().items()})
         store = EvidenceStore(c for d in docs for c in chunk_document(d))
         research = run_research(prices, docs, sectors, earnings=load_earnings())
         feed = [FeedItem(item_id=d.doc_id, source_type=d.source_type, author=d.meta.get("author"),

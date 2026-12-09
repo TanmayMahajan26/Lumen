@@ -155,6 +155,6 @@ class FeedResult(BaseModel):
 
 DISCLAIMER = (
     "Lumen is an educational research tool. It is not investment advice. "
-    "All trades are paper trades on an anonymised historical dataset. "
+    "All trades are paper trades on a dated snapshot of public NSE market data. "
     "Probabilities are uncertain estimates, not promises of returns."
 )

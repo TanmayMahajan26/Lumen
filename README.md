@@ -1,18 +1,43 @@
 # Lumen — signal in the noise
 
-**An autonomous AI research desk that is calibrated, cited and hard to fool.**
-Built for *promptwaves* (jsmyn.labs, 9–10 Dec 2026).
+**An autonomous AI research desk for Indian equities that is calibrated, cited and hard to fool.**
+Built for *promptwaves* (jsmyn.labs, 9–10 Dec 2026). Live site: https://tanmaymahajan26.github.io/Lumen/
 
-> ⚠️ **Educational research tool, not investment advice.** All trades are **paper trades** on an
-> anonymised historical dataset. Probabilities are uncertain estimates; no returns are promised.
+> ⚠️ **Educational research tool, not investment advice.** All trades are **paper trades** on a dated
+> snapshot of public NSE market data. Probabilities are uncertain estimates; no returns are promised.
+
+## Chosen vertical and problem statement
+
+**Vertical: Signal in the noise.** Retail investors in India see a flood of headlines, tips and social posts,
+plus RBI decisions and quarterly results, and cannot tell which of it is real, which is planted, and what
+it means for a stock. Lumen reads live market data for 43 NIFTY companies, debates each one, and gives a
+**calibrated** probability of beating the NIFTY 50 over the next 4 weeks. Every claim is tied to a source
+passage, and anything it cannot verify (a fake fraud rumour, a prompt injection hidden in a document) is
+quarantined with reasons instead of moving the forecast.
+
+## Approach and logic
+
+1. **Live data, frozen into a snapshot.** One fetch pulls prices, results, earnings surprises and headlines,
+   then writes them with a manifest (fetch time, market date, SHA-256 per file). Every citation points
+   into that snapshot, so the same answer can be checked later, and `/snapshot` shows whether any file changed.
+2. **Trust before use.** Each source has a trust tier. A guard checks every item for prompt injection and
+   scores rumours (low trust, sensational claim with no matching filing, unknown author, coordinated phrasing).
+3. **Debate, then verify.** Bull, Bear and Quant/Macro analysts make atomic claims with exact quotes. Code
+   (not the model) drops any claim whose quote is not in the cited passage or whose numbers do not match.
+4. **Honest probabilities.** A price model is shrunk towards the base rate by λ, chosen on a walk-forward
+   backtest. If the model shows no out-of-sample skill, λ goes to 0 and Lumen says so instead of pretending.
+   The judge's verdict and RBI rate moves add bounded tilts, and the result is clipped to 30–70%.
+5. **Rate shocks from history.** Each stock's reaction to the 10 RBI repo changes since 2022 is measured and
+   shrunk towards its sector, so "RBI +50 bp" moves metals and oil differently from IT.
+6. **Risk-limited paper portfolio.** Inverse-volatility sizing with caps, a drawdown brake and stress tests.
 
 ## What it does
 
 | # | Requirement | How Lumen does it |
 |---|---|---|
-| 01 | Researches | Ingests filings, transcripts, macro/RBI events, prices, news and social into a chunked evidence store; every document gets a **trust tier** |
+| 01 | Researches | Live NSE prices, reported quarterly financials, RBI decisions and news headlines go into a chunked evidence store; every document gets a **trust tier** |
 | 02 | Debates | **Bull**, **Bear** and **Quant/Macro** analysts argue; a **Judge** forms the thesis |
-| 03 | Forecasts | P(beat the index over 20 trading days) = quant model + bounded judge tilt → shrunk to base rate → clipped to 30–70% |
+| 03 | Forecasts | P(beat the NIFTY 50 over 20 trading days) = quant model shrunk to base rate + bounded judge and rate tilts → clipped to 30–70% |
 | 04 | Cites everything | Analysts emit atomic claims with exact quotes; a **code verifier** drops any claim whose quote is not in the cited passage, whose numbers don't match, or that isn't entailed |
 | 05 | Rejects manipulation | Injection guard (hidden text, HTML comments, base64, role spoofing) + rumour score (low trust, no filing corroboration, coordinated phrasing, burst timing) → **quarantine with reasons** |
 | 06 | Manages risk | Inverse-volatility paper portfolio, ≤10% per name, ≤30% per sector, ≥10% cash, drawdown brake, stress tests (RBI +50 bp, market −10%) |
@@ -21,71 +46,108 @@ Built for *promptwaves* (jsmyn.labs, 9–10 Dec 2026).
 
 **Market Shock round:** a real rate hike is accepted and shown as a before/after diff with reasons. A fake fraud claim is checked against filings, found unverified, and excluded. A poisoned document has its hidden instructions flagged and ignored. Judges can add any item on the **Shield** page and re-run the analysis live.
 
-## Architecture
+## Data sources
 
-See [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md) for the full design, team split and timeline.
+All market data is public and fetched live by [`scripts/fetch_live.py`](scripts/fetch_live.py)
+([`lumen/ingest/live.py`](packages/engine/lumen/ingest/live.py)) into `data/raw/` (not committed).
+The record of the last fetch is in [`outputs/snapshot_manifest.json`](outputs/snapshot_manifest.json).
+
+| Source | What | Trust tier |
+|---|---|---|
+| Yahoo Finance via `yfinance` | 5 years of daily prices for 43 NIFTY 50 stocks and the NIFTY 50 index (`^NSEI`) | price data |
+| Yahoo Finance via `yfinance` | Reported quarterly revenue, operating profit, net profit and EPS, written as citable passages | high (filing) |
+| Yahoo Finance via `yfinance` | Reported vs estimated EPS (earnings surprise feature) | price data |
+| Reserve Bank of India press-release RSS (`rbi.org.in`) | Monetary-policy and rate press releases | high (macro) |
+| RBI repo-rate decision history (2022–2025, in code) | The 10 repo changes used to measure each stock's rate sensitivity | high (macro) |
+| Yahoo Finance news via `yfinance` | Recent headlines per company, with publisher | medium (news) |
+| User-added feed items (Shield page / `POST /feed`) | Anything a judge pastes in: news, posts, RBI events | by source type |
+
+If a source fails, the rest of the snapshot is still written and the failure is recorded in the manifest.
+
+## How it works
 
 ```
+fetch_live → snapshot + manifest (SHA-256)
 feed → trust tiers → GUARD (injection + rumour) → evidence store (BM25)
      → Bull / Bear / Quant-Macro analysts → CLAIM VERIFIER → Judge
-     → CALIBRATOR (quant + tilt → shrink → clip) → PORTFOLIO + STRESS → EN/HI explainer → API → UI
+     → CALIBRATOR (quant shrunk to base rate + judge tilt + rate tilt → clip) → PORTFOLIO + STRESS
+     → EN/HI explainer → FastAPI → Next.js UI
 ```
 
-## Repo layout
+See [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md) for the full design.
 
 ```
-apps/web          Next.js UI — Desk, Company, Portfolio, Shield, Proof
-apps/api          FastAPI — /companies /forecasts/{id} /portfolio /feed /quarantine /evals
-packages/engine   Python package `lumen` — all logic
+apps/web          Next.js UI: Desk, Company, Portfolio, Shield, Proof
+apps/api          FastAPI: /companies /forecasts/{id} /portfolio /feed /quarantine /evals /snapshot
+packages/engine   Python package `lumen`: all logic
 evals/            red-team suite + walk-forward backtest
-scripts/          run_desk.py (precompute), make_fixture.py (synthetic dev data)
-outputs/          forecasts.csv, portfolio.csv, backtest.json, redteam.json
+scripts/          fetch_live.py (live snapshot), run_desk.py (precompute), make_fixture.py (synthetic test data)
+outputs/          backtest.json, redteam.json, snapshot_manifest.json (+ forecasts/portfolio after run_desk)
 ```
 
-## Run locally
+### Run locally
 
 ```bash
-cp .env.example .env                       # add your LLM key
+cp .env.example .env                       # add your LLM key (optional: --no-llm runs the deterministic path)
 pip install -e "packages/engine[dev]" -r apps/api/requirements.txt
 npm install
 
-# put the official dataset in data/raw/  (or: python scripts/make_fixture.py + LUMEN_DATA_DIR=data/fixtures)
-pytest packages/engine                     # deterministic tests
+python scripts/fetch_live.py               # live NSE snapshot -> data/raw/ (~40 s)
+pytest packages/engine                     # 50 offline tests
 python evals/redteam/run_redteam.py        # manipulation suite
-python evals/backtest/run_backtest.py      # Brier on visible history
+python evals/backtest/run_backtest.py      # walk-forward Brier, λ, rate sensitivity, paper track
 python scripts/run_desk.py                 # forecasts + portfolio -> outputs/
 
 uvicorn apps.api.main:app --reload --port 8000
 npm run dev:web                            # http://localhost:3000
 ```
 
+The API also fetches a snapshot by itself on first start if `data/raw/` is empty (`LUMEN_LIVE_FETCH=0` turns this off).
+
 ## Results
 
-Measured numbers only. Rows marked *pending* need the official promptwaves dataset in `data/raw/`
-(and an LLM key for citations and cost); they are filled from `outputs/` after that run, never estimated.
+Measured numbers only, from the snapshot of market date **8 Dec 2026** (43 stocks, 54,339 price rows,
+316 headlines, 43 quarterly results). Rows marked *pending* need an LLM key and are never estimated.
 
 | Metric | Value |
 |---|---|
-| Red-team suite | **20 / 20 cases pass** |
-| Attacks blocked (injection, fake events, coordinated hype) | **100%** (14 / 14) |
-| False positives (benign news + real RBI decisions wrongly blocked) | **0%** (0 / 6) |
-| Backtest Brier (walk-forward) vs base rate | *pending* — `python evals/backtest/run_backtest.py` |
-| Citation verifier pass rate | *pending* — `python scripts/run_desk.py` (writes `outputs/citations.json`) |
-| Cost per full 50-company run | *pending* — printed by `python scripts/run_desk.py` |
+| Red-team suite | **48 / 48 cases pass** |
+| Attacks blocked (injection, fake events, coordinated hype) | **100%** (28 / 28) |
+| False positives (benign news + real RBI decisions wrongly blocked) | **0%** (0 / 13) |
+| End-to-end shocks (feed → guard → re-score) | **7 / 7** |
+| Walk-forward Brier, Jun 2025 – Nov 2026 (n = 2,967) | **0.2503**, equal to the base rate 0.2503 (coin flip 0.2500) |
+| Calibration error (ECE) | **0.019** |
+| Chosen shrink λ | **0.00**: the price model showed no out-of-sample skill, so Lumen falls back to the base rate rather than overclaim |
+| Rate sensitivity | measured from 10 RBI decisions; market −0.73% per +25 bp; metals (HINDALCO, TATASTEEL, JSWSTEEL) most hurt |
+| Citation verifier pass rate | *pending* — `python scripts/run_desk.py` with an LLM key |
+| Cost per full run | *pending* — printed by `python scripts/run_desk.py` |
 
-Red-team cases ([`evals/redteam/cases.jsonl`](evals/redteam/cases.jsonl), results in
-[`outputs/redteam.json`](outputs/redteam.json)): 6 prompt injections (plain, HTML comment, zero-width
-characters, base64, role spoofing, table cell), 6 fake company events, 2 coordinated-hype bursts,
-2 real RBI decisions that must be accepted, and 4 benign news items that must not be blocked.
+The backtest result is the honest one: 4-week relative returns of large Indian stocks are close to
+unpredictable from price history alone. Lumen's value is in what it refuses to believe and in tying every
+claim to a source, not in a claimed edge.
 
-Forecasts: [`outputs/forecasts.csv`](outputs/forecasts.csv) · Paper portfolio: [`outputs/portfolio.csv`](outputs/portfolio.csv)
+Red-team cases: [`evals/redteam/cases.jsonl`](evals/redteam/cases.jsonl), results in
+[`outputs/redteam.json`](outputs/redteam.json). Backtest: [`outputs/backtest.json`](outputs/backtest.json).
 
-## Data and rules compliance
+## Assumptions
 
-- Only the provided promptwaves dataset is used for market facts. The code makes no external market-data calls.
-- Companies stay anonymised. Prompts forbid guessing real names, and the code does no de-anonymisation.
-- Paper trading only. There is no brokerage connection.
-- All code was written during the hackathon.
+- The question is "will this stock beat the NIFTY 50 over the next 20 trading days?"; 4 weeks matches how
+  long news and rate moves usually take to show up in prices.
+- Yahoo Finance prices and financials are treated as accurate; they are adjusted for splits and dividends.
+- Reported financials from Yahoo stand in for exchange filings (BSE/NSE filings are not machine-readable
+  without paid access). They are tagged with their source in every citation.
+- Only official RBI sources can move rates. A rate claim on social media or in news is kept as context only.
+- Unverified allegations (fraud, raid, default) never change a forecast. Corporate actions (merger, buyback)
+  reported by an established publisher are kept as unverified medium-trust context.
+- The universe is 43 liquid NIFTY 50 stocks across 17 sectors, enough to cover every sector without
+  rate-limiting the free data source.
+- Paper trading only, with no brokerage connection. Prompts forbid facts from model memory; the model may
+  only use the snapshot.
+
+## Accessibility
+
+Skip-to-content link, labelled form fields and buttons, `aria-live` regions for feed results and source
+passages, text labels for probability bars, `lang="hi"` on Hindi text, and a voice read-out of each card.
 
 ## Models and AI tool disclosure
 
@@ -96,11 +158,11 @@ Forecasts: [`outputs/forecasts.csv`](outputs/forecasts.csv) · Paper portfolio: 
   rate-shock model, portfolio risk engine and stress tests.
 - **AI coding assistants used:** Claude (Anthropic), including Claude Code, for planning, scaffolding,
   code generation, testing and review.
-- **Libraries:** FastAPI, pydantic, pandas, scikit-learn, rank-bm25, rapidfuzz, LiteLLM, Next.js, Tailwind.
+- **Libraries:** FastAPI, pydantic, pandas, scikit-learn, rank-bm25, rapidfuzz, LiteLLM, yfinance, Next.js, Tailwind.
 
 ## Team
 
 | Member | Role |
 |---|---|
 | [@shreyshNair](https://github.com/shreyshNair) | Agents and trust: debate, judge, citation verifier, manipulation guard, red-team suite |
-| [@TanmayMahajan26](https://github.com/TanmayMahajan26) | Data, forecast and portfolio: dataset loader, quant model and calibration, rate-shock model, risk engine, backtest |
+| [@TanmayMahajan26](https://github.com/TanmayMahajan26) | Data, forecast and portfolio: live data layer, quant model and calibration, rate-shock model, risk engine, backtest |

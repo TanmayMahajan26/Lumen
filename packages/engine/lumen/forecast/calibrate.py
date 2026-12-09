@@ -1,6 +1,6 @@
 """Turn quant signal + debate stance into a calibrated, humble probability. OWNER: A.
 
-p_final = clip( b + λ·(σ(logit(p_quant) + tilt·stance·strength) − b), floor, ceil )
+p_final = clip( σ( logit(b + λ·(p_quant − b)) + tilt·stance·strength + macro_tilt ), floor, ceil )
 Brier punishes overconfidence, so λ < 1 and a hard clip are features, not bugs.
 λ is chosen out-of-sample and may be 0 (pure base rate) if the model has no skill.
 """
@@ -102,8 +102,10 @@ class Calibrator:
         else:
             stance = max(-1.0, min(1.0, stance))
             strength = max(0.0, min(1.0, strength))
-            raw = _sigmoid(_logit(p_quant) + self.tilt * stance * strength)
-            p = self.base_rate + self.lam * (raw - self.base_rate)
+            # λ shrinks only the price model (it measures the model's out-of-sample skill). The judge's verdict
+            # is separate evidence: a bounded log-odds tilt (≤ ±tilt, scaled by evidence strength) on top.
+            p = self.base_rate + self.lam * (p_quant - self.base_rate)
+            p = _sigmoid(_logit(p) + self.tilt * stance * strength)
         if macro_tilt:
             p = _sigmoid(_logit(p) + macro_tilt)
         p = min(max(p, self.floor), self.ceil)

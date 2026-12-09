@@ -37,6 +37,10 @@ PUMP = re.compile(
     re.I,
 )
 SENSATIONAL = re.compile(f"{EVENT.pattern}|{PUMP.pattern}", re.I)  # backwards-compatible name
+# Corporate actions that reputable outlets routinely report before (or without) a filing. Unlike allegations
+# (fraud, raid, arrest, default...), these are not damaging claims, so an established publisher gets a smaller
+# "unverified" penalty: kept as medium-trust context and marked unverified instead of quarantined.
+CORPORATE_ACTION = re.compile(r"^(takeover|merger|acquisition|acquired|buyback)$", re.I)
 MACRO_TERMS = re.compile(r"\b(repo rate|rbi|monetary policy|mpc|basis points|bps|inflation|cpi|crr|policy rate)\b", re.I)
 COMPANY_CODE = re.compile(r"\bCompany\s+([A-Z]{1,2}\d{1,3})\b|\b([A-Z]\d{2})\b")
 STOP = set("the a an of to in on at for and or is are was were be been by with from as that this it its "
@@ -57,15 +61,28 @@ def jaccard(a: set[str], b: set[str]) -> float:
     return len(a & b) / len(a | b) if a and b else 0.0
 
 
+# Display names of known companies (e.g. "Reliance Industries" -> "RELIANCE"), set by the desk at load.
+COMPANY_NAMES: dict[str, str] = {}
+
+
 def infer_company(item: FeedItem, store: Optional[EvidenceStore] = None) -> Optional[str]:
-    """Fill a missing company from the text ("Company A17" / "A17"), only if the code is known."""
+    """Fill a missing company from the text: a code ("Company A17" / "A17"), a known NSE symbol
+    ("RELIANCE") or a known company name ("Reliance Industries"). Only known companies are returned."""
     if item.company:
         return item.company
     known = {c.company for c in store.chunks if c.company} if store else set()
+    known |= set(COMPANY_NAMES.values())
     for m in COMPANY_CODE.finditer(item.text):
         code = m.group(1) or m.group(2)
         if code in known or (m.group(1) and not known):
             return code
+    for sym in sorted(known, key=len, reverse=True):
+        if len(sym) >= 2 and re.search(rf"(?<![A-Za-z0-9]){re.escape(sym)}(?![A-Za-z0-9])", item.text):
+            return sym
+    low = item.text.lower()
+    for name, sym in sorted(COMPANY_NAMES.items(), key=lambda kv: -len(kv[0])):
+        if re.search(rf"\b{re.escape(name.lower())}\b", low):
+            return sym
     return None
 
 
@@ -191,8 +208,16 @@ def assess(
             if corroborated:
                 reasons.append(f"Matches a high-trust document ({cid}) — corroborated.")
             else:
-                score += 0.35
-                reasons.append("No matching filing, transcript or official disclosure found — unverified.")
+                words = {m.group(0) for m in EVENT.finditer(text)}
+                established = (trust == Trust.MEDIUM and item.author and known_authors is not None
+                               and item.author in known_authors)
+                if established and all(CORPORATE_ACTION.match(w) for w in words):
+                    score += 0.15
+                    reasons.append("Corporate action reported by an established publisher but not yet in a filing — "
+                                   "kept as unverified medium-trust context.")
+                else:
+                    score += 0.35
+                    reasons.append("No matching filing, transcript or official disclosure found — unverified.")
     if PUMP.search(text):
         score += 0.25
         reasons.append("Promotional language (e.g. 'multibagger', 'guaranteed', 'sure-shot', 'insider tip').")

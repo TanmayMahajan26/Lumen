@@ -94,6 +94,17 @@ def quarantine():
     return desk().quarantine.to_json()
 
 
+@app.get("/snapshot")
+def snapshot():
+    """Where today's data came from: sources, fetch time, file fingerprints, and whether they still match."""
+    from lumen.config import DATA_RAW
+    from lumen.ingest.live import has_snapshot, verify_snapshot
+
+    if not has_snapshot(DATA_RAW):
+        return {"ok": False, "message": "No live snapshot found; the desk is running on local files."}
+    return verify_snapshot(DATA_RAW)
+
+
 @app.get("/evals")
 def evals():
     d = desk()

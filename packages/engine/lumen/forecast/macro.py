@@ -178,7 +178,7 @@ def describe(company: str, sector: Optional[str], sens: RateSensitivity, bps: fl
     """One plain-English 'why' line for the shock diff table."""
     imp = sens.impact(company, bps)
     direction = "up" if bps > 0 else "down"
-    who = f"Company {company}" + (f" ({sector})" if sector else "")
+    who = f"{company}" + (f" ({sector})" if sector else "")
     if sens.n_events:
         basis = f"after {sens.n_events} past rate decision(s) in the data"
     else:

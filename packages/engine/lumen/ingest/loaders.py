@@ -9,7 +9,7 @@ tolerant of layout because the official dataset's exact format is only known on 
   sectors  : companies.csv / metadata.csv / universe.csv, or a `sector` column in prices.
   documents: folders (filings/, transcripts/, macro/, news/, social/ and aliases) holding
              .txt/.md/.json/.jsonl/.csv files. Company is taken from the record, else from the
-             file or folder name if it looks like an anonymised code (e.g. A17).
+             file or folder name if it looks like a company code or NSE symbol (e.g. A17, RELIANCE).
 
 Rules: ONLY the provided dataset. No external market data. Never try to map
 "Company A17" to a real ticker. The index is only relabelled to "INDEX".
@@ -153,6 +153,18 @@ def load_prices(root: Path = DATA_RAW) -> pd.DataFrame:
     df = df.drop(columns=["sector"], errors="ignore")
     df = df.drop_duplicates(subset=["date", "company"], keep="last")
     return df.sort_values(["company", "date"]).reset_index(drop=True)
+
+
+def load_company_names(root: Path = DATA_RAW) -> dict[str, str]:
+    """company -> display name (e.g. RELIANCE -> Reliance Industries) if the dataset lists names."""
+    p = Path(root) / "companies.csv"
+    if not p.exists():
+        return {}
+    df = pd.read_csv(p)
+    df.columns = [_norm_col(c) for c in df.columns]
+    if not {"company", "name"} <= set(df.columns):
+        return {}
+    return {str(c): str(n) for c, n in zip(df["company"], df["name"]) if pd.notna(n)}
 
 
 def load_sectors(root: Path = DATA_RAW) -> dict[str, str]:
