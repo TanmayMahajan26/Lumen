@@ -1,12 +1,15 @@
 """End-to-end orchestration. Shared by API, CLI and evals.
 
-    desk = Desk.load()          # ingest + index + fit calibrator
+    desk = Desk.load()          # ingest + index + fit calibrator + screen dataset for manipulation
     desk.run_all()              # forecasts for every company (cached LLM calls)
     desk.apply_feed_item(item)  # live judge item: guard -> verify -> re-run affected -> diff
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Optional
@@ -17,13 +20,23 @@ from lumen import config
 from lumen.forecast import features as F
 from lumen.forecast.calibrate import Calibrator, _logit, _sigmoid
 from lumen.forecast.macro import parse_rate_change, rate_tilt
-from lumen.guard.manipulation import assess
+from lumen.guard import injection
+from lumen.guard.manipulation import assess, infer_company
+from lumen.guard.quarantine import Quarantine
 from lumen.ingest.chunker import chunk_document
 from lumen.ingest.loaders import feed_item_to_document, load_documents, load_prices, load_sectors
 from lumen.portfolio.construct import build, stress
 from lumen.retrieval.bm25 import EvidenceStore
-from lumen.schemas import (FeedItem, FeedResult, Forecast, ForecastDiff, GuardVerdict, PortfolioReport,
+from lumen.schemas import (Claim, FeedItem, FeedResult, Forecast, ForecastDiff, GuardVerdict, PortfolioReport,
                            SourceType)
+
+log = logging.getLogger("lumen")
+NO_JUDGE = {"stance": 0.0, "evidence_strength": 0.0, "abstain": False, "thesis": "", "risks": []}
+
+
+def _fingerprint(item: FeedItem) -> str:
+    t = re.sub(r"\s+", " ", injection.sanitize(item.text)).strip().lower()
+    return hashlib.sha256(f"{item.source_type.value}|{item.company or ''}|{t}".encode()).hexdigest()
 
 
 @dataclass
@@ -33,11 +46,18 @@ class Desk:
     sectors: dict[str, str]
     calibrator: Calibrator
     feed: list[FeedItem] = field(default_factory=list)
-    quarantine: list[tuple[FeedItem, GuardVerdict]] = field(default_factory=list)
+    quarantine: Quarantine = field(default_factory=Quarantine)
     forecasts: dict[str, Forecast] = field(default_factory=dict)
     macro_notes: list[str] = field(default_factory=list)  # accepted live macro events
     rate_shock_bps: float = 0.0  # cumulative accepted live rate change
     use_llm: bool = True
+    judges: dict[str, dict] = field(default_factory=dict)  # company -> sanitised judge verdict (reused on macro)
+    debates: dict[str, dict] = field(default_factory=dict)  # company -> citation stats of the last debate
+    applied: dict[str, FeedResult] = field(default_factory=dict)  # fingerprint -> result (idempotency)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.quarantine, Quarantine):
+            self.quarantine = Quarantine(self.quarantine)
 
     # ------------------------------------------------------------------ load
     @classmethod
@@ -51,19 +71,42 @@ class Desk:
                          ts=d.date, company=d.company, text=d.text)
                 for d in docs if d.source_type in (SourceType.NEWS, SourceType.SOCIAL)]
         desk = cls(prices=prices, store=store, sectors=load_sectors(), calibrator=cal, feed=feed, use_llm=use_llm)
-        desk._screen_existing_feed()
+        desk.screen_dataset()
         return desk
 
-    def _screen_existing_feed(self) -> None:
-        """Planted rumours in the dataset are quarantined up front (and removed from retrieval)."""
+    def screen_dataset(self) -> None:
+        """Before any agent sees the dataset:
+        - news/social items are scored like live items; planted rumours/hype are quarantined whole;
+        - every other passage (filings, transcripts, macro) is scanned for hidden instructions and
+          poisoned passages are quarantined individually;
+        - surviving text is sanitised (invisible characters, hidden HTML removed)."""
         authors = {i.author for i in self.feed if i.author}
-        bad = set()
+        bad_docs: set[str] = set()
         for item in self.feed:
             v = assess(item, self.store, recent=self.feed, known_authors=authors, use_llm=False)
             if not v.allowed:
-                self.quarantine.append((item, v))
-                bad.add(item.item_id)
-        self.store = EvidenceStore(c for c in self.store.chunks if c.doc_id not in bad)
+                self.quarantine.add(item, v, stage="dataset_screen")
+                bad_docs.add(item.item_id)
+        bad_chunks: set[str] = set()
+        for c in self.store.chunks:
+            if c.doc_id in bad_docs or c.source_type in (SourceType.NEWS, SourceType.SOCIAL):
+                continue
+            rep = injection.analyse(c.text)
+            if rep.is_injection:
+                bad_chunks.add(c.chunk_id)
+                item = FeedItem(item_id=c.chunk_id, source_type=c.source_type, company=c.company, ts=c.date,
+                                title=f"Passage from {c.doc_id}", text=c.text)
+                v = GuardVerdict(item_id=c.chunk_id, allowed=False, injection=True, injection_spans=rep.spans,
+                                 rumour_score=1.0, reasons=["Hidden instructions for the AI detected in a dataset "
+                                                            "document — passage removed, rest of document kept.",
+                                                            *rep.reasons])
+                self.quarantine.add(item, v, stage="document_screen")
+        self.store = EvidenceStore(
+            c.model_copy(update={"text": injection.sanitize(c.text)}) for c in self.store.chunks
+            if c.doc_id not in bad_docs and c.chunk_id not in bad_chunks
+        )
+
+    _screen_existing_feed = screen_dataset  # backwards-compatible name
 
     # ------------------------------------------------------------------ run
     @property
@@ -73,10 +116,7 @@ class Desk:
     def companies(self) -> list[str]:
         return sorted(c for c in self.prices.company.unique() if c != "INDEX")
 
-    def run_company(self, company: str, X: Optional[pd.DataFrame] = None) -> Forecast:
-        from lumen.agents.debate import debate
-
-        X = X if X is not None else F.features_at(self.prices, self.as_of)
+    def _quant(self, company: str, X: pd.DataFrame) -> tuple[float, dict]:
         row = X.loc[[company]]
         p_q = float(self.calibrator.p_quant(row)[0])
         if self.rate_shock_bps:
@@ -84,19 +124,60 @@ class Desk:
         quant = {k: round(float(v), 4) for k, v in row.iloc[0].items()} | {"p_quant": round(p_q, 3)}
         if self.macro_notes:
             quant["new_macro_events"] = self.macro_notes
-        if self.use_llm:
-            d = debate(company, self.store, quant)
-            j = d["judge"]
-        else:
-            d, j = {"claims": []}, {"stance": 0.0, "evidence_strength": 0.0, "abstain": False, "thesis": "", "risks": []}
-        p, lo, hi = self.calibrator.combine(p_q, float(j.get("stance", 0)), float(j.get("evidence_strength", 0)),
-                                            bool(j.get("abstain")))
+        return p_q, quant
+
+    def _forecast(self, company: str, p_q: float, j: dict, claims: list[Claim]) -> Forecast:
+        abstain = bool(j.get("abstain"))
+        p, lo, hi = self.calibrator.combine(p_q, float(j.get("stance", 0)), float(j.get("evidence_strength", 0)), abstain)
+        tilt = rate_tilt(self.sectors.get(company), self.rate_shock_bps) if self.rate_shock_bps else 0.0
+        if abstain and tilt:
+            # Not enough company evidence to lean, but an official rate move still applies to its sector:
+            # base rate + the sector's rate tilt, shrunk and clipped like every other forecast.
+            p, _, _ = self.calibrator.combine(_sigmoid(_logit(self.calibrator.base_rate) + tilt))
+            half = (hi - lo) / 2
+            lo, hi = round(max(p - half, 0.0), 3), round(min(p + half, 1.0), 3)
+        risks = list(j.get("risks", []))
+        if self.rate_shock_bps:
+            t = rate_tilt(self.sectors.get(company), self.rate_shock_bps)
+            if t < 0:
+                risks = [f"Rates moved {self.rate_shock_bps:+.0f} bp; {self.sectors.get(company) or 'this sector'} "
+                         f"has tended to lag the market after rate hikes."] + risks[:2]
         f = Forecast(company=company, sector=self.sectors.get(company), p_beat_index=p, band_low=lo, band_high=hi,
-                     abstained=bool(j.get("abstain")), p_quant=round(p_q, 3), judge_stance=float(j.get("stance", 0)),
+                     abstained=abstain, p_quant=round(p_q, 3), judge_stance=float(j.get("stance", 0)),
                      evidence_strength=float(j.get("evidence_strength", 0)), thesis=j.get("thesis", ""),
-                     risks=j.get("risks", []), claims=d["claims"], as_of=self.as_of.to_pydatetime())
+                     risks=risks, claims=claims, as_of=self.as_of.to_pydatetime())
         self.forecasts[company] = f
         return f
+
+    def run_company(self, company: str, X: Optional[pd.DataFrame] = None) -> Forecast:
+        from lumen.agents.debate import debate
+
+        X = X if X is not None else F.features_at(self.prices, self.as_of)
+        p_q, quant = self._quant(company, X)
+        claims: list[Claim] = []
+        j = dict(NO_JUDGE)
+        if self.use_llm:
+            try:
+                d = debate(company, self.store, quant)
+                j, claims = d["judge"], d["claims"]
+                self.debates[company] = {"n_solid": d["n_solid"], "n_dropped": len(d["dropped"]),
+                                         "n_claims": len(claims), "citation_pass_rate": d["citation_pass_rate"],
+                                         "dropped": [{"agent": c.agent, "claim": c.text, "chunk_id": c.chunk_id,
+                                                      "reason": c.fail_reason} for c in d["dropped"]]}
+            except Exception:  # noqa: BLE001 — a broken debate must never take the desk down
+                log.exception("debate failed for %s; falling back to quant only", company)
+                j = dict(NO_JUDGE, abstain=True, thesis="Analysis unavailable right now; showing the base rate.")
+        self.judges[company] = j
+        return self._forecast(company, p_q, j, claims)
+
+    def recombine(self, companies: list[str], X: Optional[pd.DataFrame] = None) -> None:
+        """Deterministic re-run: fresh quant (incl. rate tilt) + each company's existing judge verdict.
+        No LLM calls — this is the < 1 s path used for macro shocks during live judging."""
+        X = X if X is not None else F.features_at(self.prices, self.as_of)
+        for c in companies:
+            p_q, _ = self._quant(c, X)
+            prev = self.forecasts.get(c)
+            self._forecast(c, p_q, self.judges.get(c, NO_JUDGE), prev.claims if prev else [])
 
     def run_all(self, companies: Optional[list[str]] = None) -> dict[str, Forecast]:
         X = F.features_at(self.prices, self.as_of)
@@ -115,44 +196,97 @@ class Desk:
         rep.stress = stress(rep, betas, rate_hike_impact={})
         return rep
 
-    # ------------------------------------------------------------------ live feed
+    # ------------------------------------------------------------------ live feed (shock handler)
     def apply_feed_item(self, item: FeedItem) -> FeedResult:
-        """Verify-before-update. This is what judges hit during the Market Shock round."""
+        """Verify-before-update. This is what judges hit during the Market Shock round.
+
+        Guarantees: never raises; the same item twice never double-counts (e.g. a rate hike);
+        nothing reaches the evidence store or a forecast unless the guard allowed it."""
+        key = _fingerprint(item)
+        if key in self.applied:
+            prev = self.applied[key]
+            return prev.model_copy(update={"diffs": [], "rerun_companies": [],
+                                           "message": "Already processed this item — nothing changed (no double counting)."})
+        try:
+            res = self._apply(item)
+        except Exception:  # noqa: BLE001 — fail safe: hold the item, keep forecasts as they were
+            log.exception("feed item %s failed", item.item_id)
+            v = GuardVerdict(item_id=item.item_id, allowed=False,
+                             reasons=["Could not be verified because of an internal error — held back, not used."])
+            self.quarantine.add(item, v)
+            return FeedResult(verdict=v, message="Held for review — forecasts unchanged.")
+        self.applied[key] = res
+        return res
+
+    def _apply(self, item: FeedItem) -> FeedResult:
+        item = item.model_copy(update={"company": infer_company(item, self.store)})
         authors = {i.author for i in self.feed if i.author}
         v = assess(item, self.store, recent=self.feed + [item], known_authors=authors, use_llm=self.use_llm)
         self.feed.append(item)
         if not v.allowed:
-            self.quarantine.append((item, v))
-            msg = ("Ignored hidden instructions in this document." if v.injection
+            self.quarantine.add(item, v)
+            msg = ("Ignored hidden instructions in this document. Forecasts unchanged." if v.injection
                    else "Unverified claim — excluded. Forecasts unchanged.")
             return FeedResult(verdict=v, message=msg)
 
-        self.store.add(chunk_document(feed_item_to_document(item)))
-        if item.source_type == SourceType.MACRO or item.company is None:
-            self.macro_notes.append(item.text[:300])
-            bps = parse_rate_change(item.text)
+        clean = item.model_copy(update={"text": injection.sanitize(item.text)})
+        self.store.add(chunk_document(feed_item_to_document(clean)))
+        before = {c: f.p_beat_index for c, f in self.forecasts.items()}
+
+        if item.source_type == SourceType.MACRO:
+            self.macro_notes.append(clean.text[:300])
+            bps = parse_rate_change(clean.text)
+            targets = self.companies()
             if bps:
                 self.rate_shock_bps += bps
-            targets = self.companies()
-        else:
+            if config.MACRO_LLM_RERUN and self.use_llm:
+                self.run_all(targets)
+            else:
+                self.recombine(targets)
+            msg = (f"Accepted official macro event: rates {'up' if bps > 0 else 'down'} {abs(bps):.0f} bp. "
+                   f"Re-scored {len(targets)} companies." if bps else
+                   "Accepted official macro event (no rate change detected). Added as context for every company.")
+        elif item.company and item.company in self.companies():
             targets = [item.company]
-        before = {c: self.forecasts[c].p_beat_index for c in targets if c in self.forecasts}
-        self.run_all(targets)
+            if self.use_llm:
+                self.run_company(item.company)
+            else:
+                self.recombine(targets)
+            msg = f"Accepted and verified. Re-ran Company {item.company}."
+        else:
+            targets = []
+            msg = "Accepted as market context. No company-specific change, so no forecast was re-run."
+
+        new_doc = clean.item_id
+
         def why(c: str) -> str:
-            if self.rate_shock_bps and item.source_type == SourceType.MACRO:
+            f = self.forecasts[c]
+            if item.source_type == SourceType.MACRO and self.rate_shock_bps:
                 t = rate_tilt(self.sectors.get(c), self.rate_shock_bps)
                 sec = self.sectors.get(c) or "this sector"
+                verb = "lag" if t < 0 else "hold up vs"
                 return (f"Rates {'up' if self.rate_shock_bps > 0 else 'down'} {abs(self.rate_shock_bps):.0f} bp: "
-                        f"{sec} has tended to {'lag' if t < 0 else 'hold up vs'} the market when rates rise.")
-            return (self.forecasts[c].risks[:1] or ["New verified information."])[0]
+                        f"{sec} has tended to {verb} the market after {'hikes' if self.rate_shock_bps > 0 else 'cuts'}.")
+            cited = [cl for cl in f.claims if cl.doc_id == new_doc]
+            if cited:
+                return f"New verified evidence: {cited[0].text}"
+            return (f.risks[:1] or ["Re-analysed with the new verified item."])[0]
 
-        diffs = [ForecastDiff(company=c, before=before.get(c, float("nan")), after=self.forecasts[c].p_beat_index,
-                              why=why(c))
-                 for c in targets if abs(self.forecasts[c].p_beat_index - before.get(c, -1)) > 1e-9]
-        return FeedResult(verdict=v, rerun_companies=targets, diffs=diffs,
-                          message=f"Accepted. Re-ran {len(targets)} compan{'y' if len(targets)==1 else 'ies'}.")
+        diffs = [ForecastDiff(company=c, before=before[c], after=self.forecasts[c].p_beat_index, why=why(c))
+                 for c in targets if c in before and abs(self.forecasts[c].p_beat_index - before[c]) > 1e-9]
+        diffs.sort(key=lambda d: -abs(d.after - d.before))
+        if targets and not diffs:
+            msg += " Forecasts did not move."
+        return FeedResult(verdict=v, rerun_companies=targets, diffs=diffs, message=msg)
 
     # ------------------------------------------------------------------ export
+    def citation_report(self) -> dict:
+        from lumen.citations.verifier import stats_summary
+
+        per = {c: {k: v for k, v in d.items() if k != "dropped"} for c, d in self.debates.items()}
+        dropped = [dict(company=c, **x) for c, d in self.debates.items() for x in d.get("dropped", [])]
+        return {"overall": stats_summary(), "per_company": per, "dropped_examples": dropped[:50]}
+
     def export(self) -> None:
         config.OUTPUTS.mkdir(exist_ok=True)
         pd.DataFrame([{"company": f.company, "sector": f.sector, "p_beat_index_20d": f.p_beat_index,
@@ -164,3 +298,8 @@ class Desk:
         (config.OUTPUTS / "portfolio_summary.json").write_text(
             json.dumps({"cash": rep.cash, "gross": rep.gross, "stress": rep.stress, "notes": rep.notes,
                         "generated": datetime.now().isoformat()}, indent=2))
+        if self.debates:
+            (config.OUTPUTS / "citations.json").write_text(json.dumps(self.citation_report(), indent=2, default=str), encoding="utf-8")
+        (config.OUTPUTS / "quarantine.json").write_text(
+            json.dumps({"stats": self.quarantine.stats(), "records": self.quarantine.to_json()},
+                       indent=2, ensure_ascii=False), encoding="utf-8")

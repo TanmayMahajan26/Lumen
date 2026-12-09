@@ -7,6 +7,7 @@
 import argparse
 import time
 
+from lumen.citations.verifier import stats_summary
 from lumen.llm.client import STATS
 from lumen.pipeline import Desk
 
@@ -24,4 +25,5 @@ if __name__ == "__main__":
     for f in sorted(desk.forecasts.values(), key=lambda f: -f.p_beat_index)[:10]:
         print(f"{f.company:>6}  p={f.p_beat_index:.2f}  [{f.band_low:.2f}-{f.band_high:.2f}]  claims={len(f.claims)}"
               f"{'  ABSTAIN' if f.abstained else ''}")
+    print(f"Citations: {stats_summary()}")
     print(f"Done in {time.time()-t:.1f}s · LLM {STATS}")

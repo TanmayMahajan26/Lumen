@@ -88,14 +88,21 @@ def add_feed(body: FeedIn):
 
 @app.get("/quarantine")
 def quarantine():
-    return [{"item": i.model_dump(mode="json"), "verdict": v.model_dump(mode="json")} for i, v in reversed(desk().quarantine)]
+    """Newest first. Each record: item, verdict, stage, layer, flagged_at, highlights [[start, end], ...]."""
+    return desk().quarantine.to_json()
 
 
 @app.get("/evals")
 def evals():
-    out = {"llm_usage": STATS}
+    d = desk()
+    out = {"llm_usage": STATS, "quarantine": d.quarantine.stats()}
+    if d.debates:
+        out["citations"] = d.citation_report()["overall"]
     for name in ("backtest.json", "redteam.json"):
         p = OUTPUTS / name
         if p.exists():
-            out[name.removesuffix(".json")] = json.loads(p.read_text())
+            out[name.removesuffix(".json")] = json.loads(p.read_text(encoding="utf-8"))
+    p = OUTPUTS / "citations.json"
+    if "citations" not in out and p.exists():
+        out["citations"] = json.loads(p.read_text(encoding="utf-8")).get("overall")
     return out
