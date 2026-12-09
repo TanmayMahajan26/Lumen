@@ -7,13 +7,15 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 import uuid
+from collections import defaultdict, deque
 from datetime import datetime
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from lumen.config import OUTPUTS
 from lumen.explain.cards import card_en, card_hi
@@ -22,8 +24,34 @@ from lumen.pipeline import Desk
 from lumen.schemas import DISCLAIMER, FeedItem, SourceType
 
 app = FastAPI(title="Lumen API", description="Educational AI research desk. Not investment advice.")
-app.add_middleware(CORSMiddleware, allow_origins=os.getenv("LUMEN_CORS", "*").split(","),
-                   allow_methods=["*"], allow_headers=["*"])
+# Only the site itself (and local dev) may call the API from a browser. Override with LUMEN_CORS=a,b,c.
+DEFAULT_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000,https://tanmaymahajan26.github.io"
+app.add_middleware(CORSMiddleware, allow_origins=os.getenv("LUMEN_CORS", DEFAULT_ORIGINS).split(","),
+                   allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
+
+FEED_MAX_CHARS = int(os.getenv("LUMEN_FEED_MAX_CHARS", "5000"))
+FEED_RATE = int(os.getenv("LUMEN_FEED_RATE", "10"))  # feed items per client per minute
+_hits: dict[str, deque] = defaultdict(deque)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
+
+
+def _rate_limit(client: str) -> None:
+    """Sliding one-minute window per client: each feed item can trigger paid LLM calls."""
+    now = time.monotonic()
+    q = _hits[client]
+    while q and now - q[0] > 60:
+        q.popleft()
+    if len(q) >= FEED_RATE:
+        raise HTTPException(429, f"Too many feed items: at most {FEED_RATE} per minute. Try again shortly.")
+    q.append(now)
 
 _desk: Optional[Desk] = None
 _lock = threading.RLock()
@@ -73,15 +101,18 @@ def portfolio():
 
 class FeedIn(BaseModel):
     source_type: SourceType = SourceType.NEWS
-    text: str
-    company: Optional[str] = None
-    author: Optional[str] = None
-    title: str = ""
+    text: str = Field(min_length=1, max_length=FEED_MAX_CHARS)
+    company: Optional[str] = Field(default=None, max_length=40, pattern=r"^[A-Za-z0-9&\-_. ]*$")
+    author: Optional[str] = Field(default=None, max_length=80)
+    title: str = Field(default="", max_length=300)
 
 
 @app.post("/feed")
-def add_feed(body: FeedIn):
-    """Judges add an item here and the desk re-runs live."""
+def add_feed(body: FeedIn, request: Request):
+    """Judges add an item here and the desk re-runs live. Size-capped and rate-limited per client."""
+    _rate_limit(request.client.host if request.client else "unknown")
+    if not body.text.strip():
+        raise HTTPException(422, "text is empty")
     item = FeedItem(item_id=f"live-{uuid.uuid4().hex[:8]}", ts=datetime.now(), **body.model_dump())
     with _lock:
         res = desk().apply_feed_item(item)

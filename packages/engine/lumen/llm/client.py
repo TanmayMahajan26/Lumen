@@ -35,6 +35,9 @@ class LLMError(RuntimeError):
     """Raised when the model is unavailable, disabled or returns unusable output."""
 
 
+RETRIES = int(os.getenv("LUMEN_LLM_RETRIES", "6"))
+
+
 def set_backend(fn: Optional[Callable[[str, str, str], str]]) -> None:
     """Route completions to `fn(model, system, prompt) -> text` (tests, offline evals). None = LiteLLM."""
     global _backend
@@ -77,20 +80,32 @@ def _cache_put(k: str, v: str) -> None:
         con.commit()
 
 
+REASONING_MODELS = ("gpt-oss", "o3", "o4-mini", "qwen3", "deepseek-r1")
+
+
+def _reasoning_kw(model: str, max_tokens: int) -> dict:
+    """Reasoning models spend hidden tokens before answering: keep effort low and leave room for the JSON."""
+    if not any(m in model for m in REASONING_MODELS):
+        return {}
+    return {"reasoning_effort": os.getenv("LUMEN_REASONING_EFFORT", "low"), "max_tokens": max_tokens * 3}
+
+
 def _call_litellm(model: str, system: str, prompt: str, temperature: float, max_tokens: int) -> str:
     import litellm  # lazy: tests and --no-llm runs never import it
 
     msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
     last: Exception | None = None
-    for attempt in range(3):
+    for attempt in range(RETRIES):
         try:
-            resp = litellm.completion(model=model, messages=msgs, temperature=temperature,
-                                      max_tokens=max_tokens, timeout=TIMEOUT_S)
+            kw = {"max_tokens": max_tokens, **_reasoning_kw(model, max_tokens)}
+            resp = litellm.completion(model=model, messages=msgs, temperature=temperature, timeout=TIMEOUT_S, **kw)
             break
         except Exception as e:  # noqa: BLE001 — rate limits, timeouts, provider hiccups
             last = e
-            if attempt < 2:
-                time.sleep(2**attempt)
+            if attempt < RETRIES - 1:
+                # Free tiers limit tokens per minute: wait out a rate limit instead of failing the company.
+                rate_limited = "rate" in str(e).lower() or "429" in str(e)
+                time.sleep(min(60, 10 * (attempt + 1)) if rate_limited else 2**attempt)
     else:
         raise LLMError(f"{model} failed after retries: {last}")
     usage = getattr(resp, "usage", None)

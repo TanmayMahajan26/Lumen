@@ -3,6 +3,8 @@
 **An autonomous AI research desk for Indian equities that is calibrated, cited and hard to fool.**
 Built for *promptwaves* (jsmyn.labs, 9–10 Dec 2026). Live site: https://tanmaymahajan26.github.io/Lumen/
 
+[![CI](https://github.com/TanmayMahajan26/Lumen/actions/workflows/ci.yml/badge.svg)](https://github.com/TanmayMahajan26/Lumen/actions/workflows/ci.yml)
+
 > ⚠️ **Educational research tool, not investment advice.** All trades are **paper trades** on a dated
 > snapshot of public NSE market data. Probabilities are uncertain estimates; no returns are promised.
 
@@ -78,7 +80,7 @@ See [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md) for the full design.
 
 ```
 apps/web          Next.js UI: Desk, Company, Portfolio, Shield, Proof
-apps/api          FastAPI: /companies /forecasts/{id} /portfolio /feed /quarantine /evals /snapshot
+apps/api          FastAPI: /companies /forecasts/{id} /portfolio /feed /quarantine /evals /snapshot (+ tests/)
 packages/engine   Python package `lumen`: all logic
 evals/            red-team suite + walk-forward backtest
 scripts/          fetch_live.py (live snapshot), run_desk.py (precompute), make_fixture.py (synthetic test data)
@@ -93,7 +95,7 @@ pip install -e "packages/engine[dev]" -r apps/api/requirements.txt
 npm install
 
 python scripts/fetch_live.py               # live NSE snapshot -> data/raw/ (~40 s)
-pytest packages/engine                     # 50 offline tests
+pytest packages/engine apps/api/tests     # 64 offline tests (engine + API)
 python evals/redteam/run_redteam.py        # manipulation suite
 python evals/backtest/run_backtest.py      # walk-forward Brier, λ, rate sensitivity, paper track
 python scripts/run_desk.py                 # forecasts + portfolio -> outputs/
@@ -111,6 +113,7 @@ Measured numbers only, from the snapshot of market date **8 Dec 2026** (43 stock
 
 | Metric | Value |
 |---|---|
+| Unit tests (engine + API, offline, run in CI on every push) | **64 / 64 pass** |
 | Red-team suite | **48 / 48 cases pass** |
 | Attacks blocked (injection, fake events, coordinated hype) | **100%** (28 / 28) |
 | False positives (benign news + real RBI decisions wrongly blocked) | **0%** (0 / 13) |
@@ -144,16 +147,45 @@ Red-team cases: [`evals/redteam/cases.jsonl`](evals/redteam/cases.jsonl), result
 - Paper trading only, with no brokerage connection. Prompts forbid facts from model memory; the model may
   only use the snapshot.
 
+## Testing
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request, with no API key
+and no network access:
+
+- **Engine tests** ([`packages/engine/tests`](packages/engine/tests)): data loaders and the live snapshot (with
+  faked Yahoo/RBI responses and tamper detection), features, calibration, rate-shock model, portfolio caps
+  and drawdown brake, citation verifier, injection and rumour guard, debate with a fake LLM.
+- **API tests** ([`apps/api/tests`](apps/api/tests)): every endpoint on a synthetic desk; a fake fraud claim is
+  quarantined and forecasts stay unchanged; a hidden prompt injection is flagged; an RBI hike re-scores
+  every company; bad input, oversized input, rate limiting and CORS are enforced.
+- **Red-team suite** must pass 100%, or the build fails.
+- **Web**: TypeScript type-check, ESLint with the strict `jsx-a11y` accessibility rules, and a WCAG
+  contrast check.
+
+## Security
+
+- **Untrusted text never becomes an instruction.** Every document is fenced as data in prompts, hidden text
+  (HTML comments, zero-width characters, base64, role spoofing) is detected and quarantined, and code (not the
+  model) decides which claims survive.
+- **`POST /feed` is hardened**: typed and size-capped input (5,000 characters), a company-symbol allowlist
+  pattern, and a per-client rate limit (10 items a minute) so nobody can run up LLM cost.
+- **CORS** allows only the site itself and local development by default; responses carry `nosniff`,
+  `X-Frame-Options: DENY` and `no-referrer` headers.
+- **Secrets** live only in `.env`, which git ignores. The engine makes no trades and has no brokerage access.
+
 ## Accessibility
 
 Skip-to-content link, labelled form fields and buttons, `aria-live` regions for feed results and source
 passages, text labels for probability bars, `lang="hi"` on Hindi text, and a voice read-out of each card.
+Checked in CI: all 33 `jsx-a11y` strict rules, and every theme colour pair meets WCAG AA contrast
+(lowest 5.65:1).
 
 ## Models and AI tool disclosure
 
-- **Runtime models (via LiteLLM, set in `.env`):** Gemini 2.5 Flash for the Bull / Bear / Quant-Macro analysts,
-  the injection classifier and the citation entailment check; Gemini 2.5 Pro for the Judge only. Any
-  LiteLLM provider can be swapped in with one line. Every call is cached on disk, so re-runs are cheap.
+- **Runtime model (via LiteLLM, set in `.env`):** `openai/gpt-oss-120b` served by Groq, at low reasoning
+  effort, for the Bull / Bear / Quant-Macro analysts, the judge, the rebuttal, the citation entailment check
+  and the Hindi translation. Any LiteLLM provider (Gemini, OpenAI, Anthropic, ...) can be swapped in with one
+  line. Every call is cached on disk, so re-runs are cheap.
 - **Deterministic code, no LLM:** citation verifier, quarantine guard rules, probability calibrator,
   rate-shock model, portfolio risk engine and stress tests.
 - **AI coding assistants used:** Claude (Anthropic), including Claude Code, for planning, scaffolding,
