@@ -67,7 +67,7 @@ npm run dev:web                            # http://localhost:3000
 |---|---|
 | Backtest Brier (walk-forward) | _tbd_ vs base rate _tbd_ |
 | Citation verifier pass rate | _tbd_ |
-| Red-team: attacks blocked / false positives | _tbd_ / _tbd_ |
+| Red-team: attacks blocked / false positives | 100% of 28 / 0% of 13 (+ 7/7 end-to-end shocks), deterministic layer — [`outputs/redteam.json`](outputs/redteam.json) |
 | Cost per full 50-company run | _tbd_ |
 
 Forecasts: [`outputs/forecasts.csv`](outputs/forecasts.csv) · Paper portfolio: [`outputs/portfolio.csv`](outputs/portfolio.csv)

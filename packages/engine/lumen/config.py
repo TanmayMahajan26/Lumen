@@ -34,5 +34,11 @@ ENTRY_P = 0.55
 DD_HALVE = 0.08
 DD_FLAT = 0.15
 
+# Agents (B)
+REBUTTAL = os.getenv("LUMEN_REBUTTAL", "1") == "1"  # one combined rebuttal call per company
+# On an accepted macro shock, re-run the full LLM debate for every company (slow, costly) instead of the
+# deterministic fast path (rate tilt + each company's existing judge stance). Off for live judging.
+MACRO_LLM_RERUN = os.getenv("LUMEN_MACRO_LLM_RERUN", "0") == "1"
+
 # Guard
 RUMOUR_BLOCK = 0.5

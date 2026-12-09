@@ -23,6 +23,11 @@ export type Row = {
 };
 export type Claim = { text: string; doc_id: string; chunk_id: string; quote: string; stance: string; agent: string };
 export type Verdict = { item_id: string; allowed: boolean; injection: boolean; injection_spans: string[]; rumour_score: number; reasons: string[] };
+export type QuarantineRecord = {
+  item: { item_id: string; source_type: string; author: string | null; company: string | null; title: string; text: string };
+  verdict: Verdict; stage: "live_feed" | "dataset_screen" | "document_screen"; layer: "injection" | "rumour";
+  flagged_at: string; highlights: [number, number][]; summary: string;
+};
 export type FeedResult = { verdict: Verdict; rerun_companies: string[]; diffs: { company: string; before: number; after: number; why: string }[]; message: string };
 
 export const pct = (p: number) => `${Math.round(p * 100)}%`;
