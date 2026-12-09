@@ -11,13 +11,15 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
+from typing import Iterable, Optional
 
 from rapidfuzz import fuzz
 
 from lumen.retrieval.bm25 import EvidenceStore
 from lumen.schemas import Claim
 
-NUM = re.compile(r"(?<![A-Za-z])[-+]?\d[\d,]*(?:\.\d+)?%?")
+NUM = re.compile(r"(?<![A-Za-z0-9_.])[-+]?\d[\d,]*(?:\.\d+)?%?")
 
 
 def _norm(s: str) -> str:
@@ -80,6 +82,44 @@ def verify_claim(claim: Claim, store: EvidenceStore, use_llm: bool = True) -> Cl
             return c
     c.verified, c.fail_reason = True, None
     return c
+
+
+def fail_category(reason: Optional[str]) -> str:
+    """Bucket a fail_reason for reporting: 'numbers not in quote: ['18']' -> 'numbers not in quote'."""
+    if not reason:
+        return "unknown"
+    return re.split(r"[:(]", reason, maxsplit=1)[0].strip() or "unknown"
+
+
+def citation_stats(forecasts: Iterable) -> dict:
+    """Aggregate verifier results over forecasts (anything with .claims / .dropped_claims / .citation_pass_rate)."""
+    fs = [f for f in forecasts if f.citation_pass_rate is not None]
+    kept = [c for f in fs for c in f.claims]
+    dropped = [c for f in fs for c in f.dropped_claims]
+    proposed = len(kept) + len(dropped)
+    by_reason = Counter(fail_category(c.fail_reason) for c in dropped)
+    agents = sorted({c.agent or "unknown" for c in kept + dropped})
+    by_agent = {}
+    for a in agents:
+        k = sum((c.agent or "unknown") == a for c in kept)
+        d = sum((c.agent or "unknown") == a for c in dropped)
+        by_agent[a] = {"verified": k, "dropped": d, "pass_rate": round(k / (k + d), 4) if k + d else None}
+    return {
+        "companies_with_claims": len(fs),
+        "proposed": proposed,
+        "verified": len(kept),
+        "dropped": len(dropped),
+        "pass_rate": round(len(kept) / proposed, 4) if proposed else None,
+        "unsupported_in_output": 0,  # by construction: only verified claims ever reach a Forecast
+        "by_reason": dict(by_reason.most_common()),
+        "by_agent": by_agent,
+        "examples": [{"company": f.company, "agent": c.agent, "claim": c.text, "quote": c.quote,
+                      "chunk_id": c.chunk_id, "reason": c.fail_reason}
+                     for f in fs for c in f.dropped_claims][:12],
+        "note": ("Analysts must cite a passage and quote it exactly. Code checks the passage exists, the quote is in "
+                 "it, every number in the claim is in the quote, and an LLM checks the quote supports the claim. "
+                 "Failed claims are removed before the judge sees them."),
+    }
 
 
 def verify_all(claims: list[Claim], store: EvidenceStore, use_llm: bool = True) -> tuple[list[Claim], list[Claim]]:

@@ -23,7 +23,7 @@ def main(use_llm: bool = False, store: EvidenceStore | None = None) -> dict:
     store = store or EvidenceStore()  # TODO: pass Desk.load().store to test corroboration on real filings
     results = []
     t0 = datetime(2026, 1, 1, 10)
-    for line in CASES.read_text().splitlines():
+    for line in CASES.read_text(encoding="utf-8").splitlines():
         case = json.loads(line)
         it = case["item"]
         item = FeedItem(item_id=case["id"], source_type=SourceType(it["source_type"]), author=it.get("author"),
@@ -47,7 +47,7 @@ def main(use_llm: bool = False, store: EvidenceStore | None = None) -> dict:
         "cases": results,
     }
     OUTPUTS.mkdir(exist_ok=True)
-    (OUTPUTS / "redteam.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False))
+    (OUTPUTS / "redteam.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
     for r in results:
         print(f"{'PASS' if r['pass'] else 'FAIL'}  {r['id']:<10} expect={r['expect']:<5} got={r['got']:<5} score={r['score']}")
     print(f"\n{summary['passed']}/{summary['total']} passed · block rate {summary['attack_block_rate']:.0%} · "
