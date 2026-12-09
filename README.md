@@ -84,7 +84,7 @@ apps/api          FastAPI: /companies /forecasts/{id} /portfolio /feed /quaranti
 packages/engine   Python package `lumen`: all logic
 evals/            red-team suite + walk-forward backtest
 scripts/          fetch_live.py (live snapshot), run_desk.py (precompute), make_fixture.py (synthetic test data)
-outputs/          backtest.json, redteam.json, snapshot_manifest.json (+ forecasts/portfolio after run_desk)
+outputs/          backtest, red-team, citations, forecasts, portfolio, quarantine, snapshot manifest
 ```
 
 ### Run locally
@@ -109,7 +109,8 @@ The API also fetches a snapshot by itself on first start if `data/raw/` is empty
 ## Results
 
 Measured numbers only, from the snapshot of market date **8 Dec 2026** (43 stocks, 54,339 price rows,
-316 headlines, 43 quarterly results). Rows marked *pending* need an LLM key and are never estimated.
+316 headlines, 43 quarterly results). LLM rows come from a run with `gpt-oss-120b` on Groq's free tier,
+which stopped at its daily limit (200,000 tokens) after **31 of 43 companies**; they cover those 31 only.
 
 | Metric | Value |
 |---|---|
@@ -122,8 +123,12 @@ Measured numbers only, from the snapshot of market date **8 Dec 2026** (43 stock
 | Calibration error (ECE) | **0.019** |
 | Chosen shrink λ | **0.00**: the price model showed no out-of-sample skill, so Lumen falls back to the base rate rather than overclaim |
 | Rate sensitivity | measured from 10 RBI decisions; market −0.73% per +25 bp; metals (HINDALCO, TATASTEEL, JSWSTEEL) most hurt |
-| Citation verifier pass rate | *pending* — `python scripts/run_desk.py` with an LLM key |
-| Cost per full run | *pending* — printed by `python scripts/run_desk.py` |
+| Citation verifier: claims proposed by the analysts that survived | **84 / 131 (64%)**: Bull 83%, Bear 34%, Quant/Macro 14% |
+| Claims the verifier dropped, by reason | 24 quote does not support the claim · 15 cited a passage that does not exist · 5 numbers not in the quote · 2 quote not in the passage · 1 wrong document |
+| Tokens used | **~200,000 for 31 companies** (about 6,400 per company); **$0** on Groq's free tier |
+
+The 36% drop rate is the verifier doing its job: 15 claims cited passages the model invented, and none of
+them reached a forecast. Per-claim results: [`outputs/citations.json`](outputs/citations.json).
 
 The backtest result is the honest one: 4-week relative returns of large Indian stocks are close to
 unpredictable from price history alone. Lumen's value is in what it refuses to believe and in tying every
