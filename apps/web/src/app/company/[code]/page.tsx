@@ -1,5 +1,5 @@
 "use client";
-// COMPANY — thesis, debate columns, every claim clickable -> highlighted source passage. OWNER: C.
+// COMPANY — thesis, debate columns, every claim clickable -> highlighted source passage.
 import { use, useEffect, useState } from "react";
 import { Claim, get, pct } from "@/lib/api";
 import { ProbBar } from "@/components/ProbBar";

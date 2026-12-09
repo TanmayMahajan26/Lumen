@@ -1,4 +1,4 @@
-"""Every LLM prompt in Lumen lives here. OWNER: B.
+"""Every LLM prompt in Lumen lives here.
 
 Rules that hold for all prompts:
 - Outputs are strict JSON so code (not the model) decides what survives.
@@ -44,7 +44,7 @@ ROLES = {
     "bull": "Bull analyst. Find the strongest evidence-backed reasons the stock could OUTPERFORM.",
     "bear": "Bear analyst. Find the strongest evidence-backed reasons the stock could UNDERPERFORM, incl. risks.",
     "quant_macro": "Quant/Macro analyst. Focus on price trend, volatility, relative strength and RBI/macro "
-                   "events (rates, inflation) and how this company is exposed to them.",
+    "events (rates, inflation) and how this company is exposed to them.",
 }
 
 # One call for all rebuttals keeps the debate cheap (1 call / company instead of 3).

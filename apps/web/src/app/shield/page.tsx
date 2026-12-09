@@ -1,5 +1,5 @@
 "use client";
-// SHIELD — live "add to feed" box for judges + quarantine with reasons + before/after diff. OWNER: C.
+// SHIELD — live "add to feed" box for judges + quarantine with reasons + before/after diff.
 import { useEffect, useState, type ReactNode } from "react";
 import { FeedResult, get, pct, post, QuarantineRecord } from "@/lib/api";
 

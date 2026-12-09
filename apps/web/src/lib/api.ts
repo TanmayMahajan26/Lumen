@@ -1,4 +1,4 @@
-// Typed client for the Lumen API. OWNER: C.
+// Typed client for the Lumen API.
 export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export async function get<T>(path: string): Promise<T> {

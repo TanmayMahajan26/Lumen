@@ -159,6 +159,8 @@ and no network access:
   quarantined and forecasts stay unchanged; a hidden prompt injection is flagged; an RBI hike re-scores
   every company; bad input, oversized input, rate limiting and CORS are enforced.
 - **Red-team suite** must pass 100%, or the build fails.
+- **Python lint and format**: `ruff check` (pyflakes, bugbear, import order, modern syntax) and
+  `ruff format --check`, configured in [`ruff.toml`](ruff.toml).
 - **Web**: TypeScript type-check, ESLint with the strict `jsx-a11y` accessibility rules, and a WCAG
   contrast check.
 

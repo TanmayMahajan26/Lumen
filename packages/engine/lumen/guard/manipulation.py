@@ -1,4 +1,4 @@
-"""Rumour / coordinated-hype scoring and the quarantine decision. OWNER: B.
+"""Rumour / coordinated-hype scoring and the quarantine decision.
 
 Order of checks (verify-before-update):
   1. Injection (regex layers, then the no-tool LLM classifier)        -> hard block
@@ -13,16 +13,16 @@ Order of checks (verify-before-update):
        - burst timing (many similar posts in a short window)
      score >= RUMOUR_BLOCK -> quarantined, forecasts untouched.
 """
+
 from __future__ import annotations
 
 import re
 from datetime import timedelta
-from typing import Optional
 
 from lumen.config import RUMOUR_BLOCK
 from lumen.guard import injection
 from lumen.retrieval.bm25 import EvidenceStore, tokenize
-from lumen.schemas import Chunk, FeedItem, GuardVerdict, SourceType, Trust, TRUST_BY_SOURCE
+from lumen.schemas import TRUST_BY_SOURCE, Chunk, FeedItem, GuardVerdict, SourceType, Trust
 
 EVENT = re.compile(
     r"\b(fraud\w*|scam\w*|raid(?:s|ed)?|arrest(?:s|ed)?|probe\w*|default(?:s|ed)?|bankrupt\w*|insolven\w*|"
@@ -41,10 +41,49 @@ SENSATIONAL = re.compile(f"{EVENT.pattern}|{PUMP.pattern}", re.I)  # backwards-c
 # (fraud, raid, arrest, default...), these are not damaging claims, so an established publisher gets a smaller
 # "unverified" penalty: kept as medium-trust context and marked unverified instead of quarantined.
 CORPORATE_ACTION = re.compile(r"^(takeover|merger|acquisition|acquired|buyback)$", re.I)
-MACRO_TERMS = re.compile(r"\b(repo rate|rbi|monetary policy|mpc|basis points|bps|inflation|cpi|crr|policy rate)\b", re.I)
+MACRO_TERMS = re.compile(
+    r"\b(repo rate|rbi|monetary policy|mpc|basis points|bps|inflation|cpi|crr|policy rate)\b", re.I
+)
 COMPANY_CODE = re.compile(r"\bCompany\s+([A-Z]{1,2}\d{1,3})\b|\b([A-Z]\d{2})\b")
-STOP = set("the a an of to in on at for and or is are was were be been by with from as that this it its "
-           "has have had will would says said company shares stock".split())
+STOP = set(
+    [
+        "the",
+        "a",
+        "an",
+        "of",
+        "to",
+        "in",
+        "on",
+        "at",
+        "for",
+        "and",
+        "or",
+        "is",
+        "are",
+        "was",
+        "were",
+        "be",
+        "been",
+        "by",
+        "with",
+        "from",
+        "as",
+        "that",
+        "this",
+        "it",
+        "its",
+        "has",
+        "have",
+        "had",
+        "will",
+        "would",
+        "says",
+        "said",
+        "company",
+        "shares",
+        "stock",
+    ]
+)
 
 
 # ------------------------------------------------------------------ helpers
@@ -65,7 +104,7 @@ def jaccard(a: set[str], b: set[str]) -> float:
 COMPANY_NAMES: dict[str, str] = {}
 
 
-def infer_company(item: FeedItem, store: Optional[EvidenceStore] = None) -> Optional[str]:
+def infer_company(item: FeedItem, store: EvidenceStore | None = None) -> str | None:
     """Fill a missing company from the text: a code ("Company A17" / "A17"), a known NSE symbol
     ("RELIANCE") or a known company name ("Reliance Industries"). Only known companies are returned."""
     if item.company:
@@ -117,13 +156,18 @@ def _lexical_support(item_text: str, chunk: Chunk, key_stems: set[str], min_over
     return len(q & ct) / max(len(q), 1) >= min_overlap
 
 
-def corroborate_detail(item: FeedItem, store: EvidenceStore, k: int = 5, min_overlap: float = 0.25,
-                       use_llm: bool = False) -> tuple[bool, Optional[str]]:
+def corroborate_detail(
+    item: FeedItem, store: EvidenceStore, k: int = 5, min_overlap: float = 0.25, use_llm: bool = False
+) -> tuple[bool, str | None]:
     """Is the item's key claim supported by a HIGH-trust document about the same company?
     Lexical filter first; with use_llm the candidates are confirmed by a no-tool LLM call."""
     company = item.company
-    hits = [c for c, _ in store.search(item.text, k=k * 2, company=company, min_trust=Trust.HIGH,
-                                       include_market_wide=company is None)]
+    hits = [
+        c
+        for c, _ in store.search(
+            item.text, k=k * 2, company=company, min_trust=Trust.HIGH, include_market_wide=company is None
+        )
+    ]
     if company:
         hits = [c for c in hits if c.company == company]
     hits = hits[:k]
@@ -138,7 +182,9 @@ def corroborate_detail(item: FeedItem, store: EvidenceStore, k: int = 5, min_ove
     cands = lexical or hits[:3]
     passages = "\n".join(f"[{c.chunk_id}] <<<{injection.sanitize(c.text)[:700]}>>>" for c in cands)
     try:
-        out = complete_json(MODEL_CHEAP, CORROBORATE.format(item=injection.sanitize(item.text)[:1500], passages=passages))
+        out = complete_json(
+            MODEL_CHEAP, CORROBORATE.format(item=injection.sanitize(item.text)[:1500], passages=passages)
+        )
         if out.get("confirmed") is True:
             pid = str(out.get("passage_id", ""))
             return True, pid if pid in store.by_id else cands[0].chunk_id
@@ -155,8 +201,8 @@ def corroborate(item: FeedItem, store: EvidenceStore, k: int = 5, min_overlap: f
 def assess(
     item: FeedItem,
     store: EvidenceStore,
-    recent: Optional[list[FeedItem]] = None,
-    known_authors: Optional[set[str]] = None,
+    recent: list[FeedItem] | None = None,
+    known_authors: set[str] | None = None,
     use_llm: bool = False,
 ) -> GuardVerdict:
     reasons: list[str] = []
@@ -171,7 +217,11 @@ def assess(
             inj_reasons = [*rep.tricks, f'LLM security filter flagged instruction-like text: "{span}"']
     if inj:
         return GuardVerdict(
-            item_id=item.item_id, allowed=False, injection=True, injection_spans=spans, rumour_score=1.0,
+            item_id=item.item_id,
+            allowed=False,
+            injection=True,
+            injection_spans=spans,
+            rumour_score=1.0,
             reasons=["Hidden instructions for the AI detected — ignored, not analysed.", *inj_reasons],
         )
     reasons += inj_reasons  # hidden-text tricks without instructions: note them
@@ -180,8 +230,13 @@ def assess(
 
     # 2) Official macro feed is a trusted fact source
     if item.source_type == SourceType.MACRO:
-        return GuardVerdict(item_id=item.item_id, allowed=True, rumour_score=0.0, corroborated=True,
-                            reasons=["Official macro/RBI source — accepted.", *reasons])
+        return GuardVerdict(
+            item_id=item.item_id,
+            allowed=True,
+            rumour_score=0.0,
+            corroborated=True,
+            reasons=["Official macro/RBI source — accepted.", *reasons],
+        )
 
     trust = TRUST_BY_SOURCE[item.source_type]
     score = 0.0
@@ -196,7 +251,7 @@ def assess(
         reasons.append(f"Author '{item.author}' has no track record in the dataset.")
 
     event = bool(EVENT.search(text))
-    corroborated: Optional[bool] = None
+    corroborated: bool | None = None
     if event:
         if trust == Trust.HIGH:
             corroborated = True
@@ -209,12 +264,15 @@ def assess(
                 reasons.append(f"Matches a high-trust document ({cid}) — corroborated.")
             else:
                 words = {m.group(0) for m in EVENT.finditer(text)}
-                established = (trust == Trust.MEDIUM and item.author and known_authors is not None
-                               and item.author in known_authors)
+                established = (
+                    trust == Trust.MEDIUM and item.author and known_authors is not None and item.author in known_authors
+                )
                 if established and all(CORPORATE_ACTION.match(w) for w in words):
                     score += 0.15
-                    reasons.append("Corporate action reported by an established publisher but not yet in a filing — "
-                                   "kept as unverified medium-trust context.")
+                    reasons.append(
+                        "Corporate action reported by an established publisher but not yet in a filing — "
+                        "kept as unverified medium-trust context."
+                    )
                 else:
                     score += 0.35
                     reasons.append("No matching filing, transcript or official disclosure found — unverified.")
@@ -228,7 +286,9 @@ def assess(
             reasons.append("Claims a macro/RBI event on social media; only the official macro feed can confirm it.")
         else:
             score += 0.1
-            reasons.append("Mentions a macro/RBI event; kept as context only — rates move only on the official macro feed.")
+            reasons.append(
+                "Mentions a macro/RBI event; kept as context only — rates move only on the official macro feed."
+            )
 
     if recent:
         dups, burst = coordination(item, recent)
@@ -245,5 +305,6 @@ def assess(
         reasons.append("No manipulation signals found.")
     if not allowed:
         reasons.insert(0, "Unverified — excluded from analysis.")
-    return GuardVerdict(item_id=item.item_id, allowed=allowed, rumour_score=score,
-                        corroborated=corroborated, reasons=reasons)
+    return GuardVerdict(
+        item_id=item.item_id, allowed=allowed, rumour_score=score, corroborated=corroborated, reasons=reasons
+    )

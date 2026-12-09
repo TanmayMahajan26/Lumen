@@ -1,4 +1,5 @@
 """Central settings, read from env (.env at repo root)."""
+
 from __future__ import annotations
 
 import os

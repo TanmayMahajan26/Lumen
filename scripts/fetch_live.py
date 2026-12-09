@@ -7,6 +7,7 @@
 Sources: Yahoo Finance via yfinance (prices, quarterly financials, EPS surprises, headlines) and the
 RBI press-release RSS feed. See lumen/ingest/live.py.
 """
+
 import argparse
 import json
 import sys
@@ -32,5 +33,4 @@ if __name__ == "__main__":
     print(f"Snapshot written to {DATA_RAW} in {time.time() - t:.0f}s (market date {m['as_of_market_date']})")
     print(json.dumps(m["counts"], indent=2))
     if m["failures"]:
-        print(f"{len(m['failures'])} source(s) failed and were skipped (see manifest.json): "
-              f"{list(m['failures'])[:8]}")
+        print(f"{len(m['failures'])} source(s) failed and were skipped (see manifest.json): {list(m['failures'])[:8]}")

@@ -1,7 +1,8 @@
-"""Lumen API — thin FastAPI wrapper over the engine. OWNER: C (A helps with deploy).
+"""Lumen API — thin FastAPI wrapper over the engine.
 
-    uvicorn apps.api.main:app --reload --port 8000     (from repo root)
+uvicorn apps.api.main:app --reload --port 8000     (from repo root)
 """
+
 from __future__ import annotations
 
 import json
@@ -11,7 +12,6 @@ import time
 import uuid
 from collections import defaultdict, deque
 from datetime import datetime
-from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,8 +26,12 @@ from lumen.schemas import DISCLAIMER, FeedItem, SourceType
 app = FastAPI(title="Lumen API", description="Educational AI research desk. Not investment advice.")
 # Only the site itself (and local dev) may call the API from a browser. Override with LUMEN_CORS=a,b,c.
 DEFAULT_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000,https://tanmaymahajan26.github.io"
-app.add_middleware(CORSMiddleware, allow_origins=os.getenv("LUMEN_CORS", DEFAULT_ORIGINS).split(","),
-                   allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=os.getenv("LUMEN_CORS", DEFAULT_ORIGINS).split(","),
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
 
 FEED_MAX_CHARS = int(os.getenv("LUMEN_FEED_MAX_CHARS", "5000"))
 FEED_RATE = int(os.getenv("LUMEN_FEED_RATE", "10"))  # feed items per client per minute
@@ -53,7 +57,8 @@ def _rate_limit(client: str) -> None:
         raise HTTPException(429, f"Too many feed items: at most {FEED_RATE} per minute. Try again shortly.")
     q.append(now)
 
-_desk: Optional[Desk] = None
+
+_desk: Desk | None = None
 _lock = threading.RLock()
 
 
@@ -77,10 +82,20 @@ def health():
 @app.get("/companies")
 def companies():
     d = desk()
-    return [{"company": f.company, "sector": f.sector, "p": f.p_beat_index, "band": [f.band_low, f.band_high],
-             "abstained": f.abstained, "n_claims": len(f.claims), "n_dropped": len(f.dropped_claims),
-             "citation_pass_rate": f.citation_pass_rate, "verdict": card_en(f)["verdict"]}
-            for f in sorted(d.forecasts.values(), key=lambda f: -f.p_beat_index)]
+    return [
+        {
+            "company": f.company,
+            "sector": f.sector,
+            "p": f.p_beat_index,
+            "band": [f.band_low, f.band_high],
+            "abstained": f.abstained,
+            "n_claims": len(f.claims),
+            "n_dropped": len(f.dropped_claims),
+            "citation_pass_rate": f.citation_pass_rate,
+            "verdict": card_en(f)["verdict"],
+        }
+        for f in sorted(d.forecasts.values(), key=lambda f: -f.p_beat_index)
+    ]
 
 
 @app.get("/forecasts/{company}")
@@ -89,8 +104,11 @@ def forecast(company: str):
     f = d.forecasts.get(company)
     if not f:
         raise HTTPException(404, "unknown company")
-    passages = {c.chunk_id: d.store.by_id[c.chunk_id].model_dump(mode="json")
-                for c in f.claims + f.dropped_claims if c.chunk_id in d.store.by_id}
+    passages = {
+        c.chunk_id: d.store.by_id[c.chunk_id].model_dump(mode="json")
+        for c in f.claims + f.dropped_claims
+        if c.chunk_id in d.store.by_id
+    }
     return {"forecast": f.model_dump(mode="json"), "card_en": card_en(f), "card_hi": card_hi(f), "passages": passages}
 
 
@@ -102,8 +120,8 @@ def portfolio():
 class FeedIn(BaseModel):
     source_type: SourceType = SourceType.NEWS
     text: str = Field(min_length=1, max_length=FEED_MAX_CHARS)
-    company: Optional[str] = Field(default=None, max_length=40, pattern=r"^[A-Za-z0-9&\-_. ]*$")
-    author: Optional[str] = Field(default=None, max_length=80)
+    company: str | None = Field(default=None, max_length=40, pattern=r"^[A-Za-z0-9&\-_. ]*$")
+    author: str | None = Field(default=None, max_length=80)
     title: str = Field(default="", max_length=300)
 
 
