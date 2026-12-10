@@ -151,6 +151,20 @@ def test_evals(client):
     assert {"llm_usage", "quarantine", "citations"} <= set(r)
 
 
+def test_export_writes_every_output(tmp_path, monkeypatch):
+    import json
+
+    import lumen.config
+
+    monkeypatch.setattr(lumen.config, "OUTPUTS", tmp_path)
+    d = _desk()
+    d.export()
+    names = {p.name for p in tmp_path.iterdir()}
+    assert {"forecasts.csv", "portfolio.csv", "portfolio_summary.json", "citations.json", "quarantine.json"} <= names
+    cit = json.loads((tmp_path / "citations.json").read_text(encoding="utf-8"))
+    assert {"proposed", "verified", "pass_rate", "verifier_totals"} <= set(cit)
+
+
 def test_feed_items_are_saved_and_replay_rebuilds_quarantine(client):
     client.post("/feed", json={"source_type": "social", "author": "x", "text": "BREAKING: ED raid at INFY, fraud!!"})
     client.post("/feed", json={"source_type": "macro", "text": "RBI raises the repo rate by 25 basis points to 5.50%."})
