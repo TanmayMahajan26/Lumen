@@ -109,8 +109,8 @@ The API also fetches a snapshot by itself on first start if `data/raw/` is empty
 ## Results
 
 Measured numbers only, from the snapshot of market date **8 Dec 2026** (43 stocks, 54,339 price rows,
-316 headlines, 43 quarterly results). LLM rows come from a run with `gpt-oss-120b` on Groq's free tier,
-which stopped at its daily limit (200,000 tokens) after **31 of 43 companies**; they cover those 31 only.
+316 headlines, 43 quarterly results). LLM rows cover **all 43 companies**, run with `gpt-oss-120b` on
+Groq's free tier (WIPRO, the last one, on `gpt-oss-20b` after the 120b daily limit).
 
 | Metric | Value |
 |---|---|
@@ -123,11 +123,12 @@ which stopped at its daily limit (200,000 tokens) after **31 of 43 companies**; 
 | Calibration error (ECE) | **0.019** |
 | Chosen shrink λ | **0.00**: the price model showed no out-of-sample skill, so Lumen falls back to the base rate rather than overclaim |
 | Rate sensitivity | measured from 10 RBI decisions; market −0.73% per +25 bp; metals (HINDALCO, TATASTEEL, JSWSTEEL) most hurt |
-| Citation verifier: claims proposed by the analysts that survived | **84 / 131 (64%)**: Bull 83%, Bear 34%, Quant/Macro 14% |
-| Claims the verifier dropped, by reason | 24 quote does not support the claim · 15 cited a passage that does not exist · 5 numbers not in the quote · 2 quote not in the passage · 1 wrong document |
-| Tokens used | **~200,000 for 31 companies** (about 6,400 per company); **$0** on Groq's free tier |
+| Citation verifier: claims proposed by the analysts that survived | **112 / 192 (58%)**: Bull 72%, Bear 33%, Quant/Macro 33% |
+| Claims the verifier dropped, by reason | 37 quote does not support the claim · 33 cited a passage that does not exist · 7 numbers not in the quote · 2 quote not in the passage · 1 wrong document |
+| Companies where the judge abstained (too little verified evidence) | **9 / 43**: shown at the base rate instead of a guess |
+| Tokens used | **~290,000 for all 43 companies** (about 6,700 per company, including a few test calls); **$0** on Groq's free tier |
 
-The 36% drop rate is the verifier doing its job: 15 claims cited passages the model invented, and none of
+The 42% drop rate is the verifier doing its job: 33 claims cited passages the model invented, and none of
 them reached a forecast. Per-claim results: [`outputs/citations.json`](outputs/citations.json).
 
 The backtest result is the honest one: 4-week relative returns of large Indian stocks are close to
@@ -190,7 +191,7 @@ Checked in CI: all 33 `jsx-a11y` strict rules, and every theme colour pair meets
 ## Models and AI tool disclosure
 
 - **Runtime model (via LiteLLM, set in `.env`):** `openai/gpt-oss-120b` served by Groq, at low reasoning
-  effort, for the Bull / Bear / Quant-Macro analysts, the judge, the rebuttal, the citation entailment check
+  effort (one company, WIPRO, on `openai/gpt-oss-20b` at medium effort after the free-tier daily limit), for the Bull / Bear / Quant-Macro analysts, the judge, the rebuttal, the citation entailment check
   and the Hindi translation. Any LiteLLM provider (Gemini, OpenAI, Anthropic, ...) can be swapped in with one
   line. Every call is cached on disk, so re-runs are cheap.
 - **Deterministic code, no LLM:** citation verifier, quarantine guard rules, probability calibrator,

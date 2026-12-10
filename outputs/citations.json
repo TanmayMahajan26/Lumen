@@ -1,48 +1,80 @@
 {
   "overall": {
-    "checked": 131,
-    "verified": 84,
-    "pass_rate": 0.6412,
+    "checked": 192,
+    "verified": 112,
+    "pass_rate": 0.5833,
     "fail_reasons": {
-      "quote does not support claim": 24,
-      "cited passage does not exist": 15,
-      "numbers not in quote": 5,
+      "quote does not support claim": 37,
+      "cited passage does not exist": 33,
+      "numbers not in quote": 7,
       "quote not found in cited passage": 2,
       "passage belongs to a different document": 1
     }
   },
   "summary": {
-    "companies_with_claims": 31,
-    "proposed": 131,
-    "verified": 84,
-    "dropped": 47,
-    "pass_rate": 0.6412,
+    "companies_with_claims": 43,
+    "proposed": 192,
+    "verified": 112,
+    "dropped": 80,
+    "pass_rate": 0.5833,
     "unsupported_in_output": 0,
     "by_reason": {
-      "quote does not support claim": 24,
-      "cited passage does not exist": 15,
-      "numbers not in quote": 5,
+      "quote does not support claim": 37,
+      "cited passage does not exist": 33,
+      "numbers not in quote": 7,
       "quote not found in cited passage": 2,
       "passage belongs to a different document": 1
     },
     "by_agent": {
       "bear": {
-        "verified": 14,
-        "dropped": 27,
-        "pass_rate": 0.3415
+        "verified": 19,
+        "dropped": 39,
+        "pass_rate": 0.3276
       },
       "bull": {
-        "verified": 69,
-        "dropped": 14,
-        "pass_rate": 0.8313
+        "verified": 90,
+        "dropped": 35,
+        "pass_rate": 0.72
       },
       "quant_macro": {
-        "verified": 1,
+        "verified": 3,
         "dropped": 6,
-        "pass_rate": 0.1429
+        "pass_rate": 0.3333
       }
     },
     "examples": [
+      {
+        "company": "WIPRO",
+        "agent": "bear",
+        "claim": "Wipro's net profit fell 1.4% YoY, indicating margin pressure.",
+        "quote": "For the quarter ended 30 September 2026, Wipro reported net profit of Rs 3,201 crore, down 1.4% from Rs 3,246 crore a year earlier (quarter ended 30 September 2025).",
+        "chunk_id": "filings/WIPRO/results-2026-09-30:p1:3",
+        "reason": "quote does not support claim (Adds inference about margin pressure)"
+      },
+      {
+        "company": "WIPRO",
+        "agent": "bear",
+        "claim": "Wipro's operating profit rose 7.3% YoY, but the net decline suggests cost pressures.",
+        "quote": "For the quarter ended 30 September 2026, Wipro reported operating profit of Rs 3,999 crore, up 7.3% from Rs 3,727 crore a year earlier (quarter ended 30 September 2025).",
+        "chunk_id": "filings/WIPRO/results-2026-09-30:p1:2",
+        "reason": "quote does not support claim (Adds inference about cost pressures)"
+      },
+      {
+        "company": "WIPRO",
+        "agent": "bear",
+        "claim": "Revenue grew 9.1% YoY, yet the profit squeeze may limit upside.",
+        "quote": "For the quarter ended 30 September 2026, Wipro reported revenue of Rs 24,753 crore, up 9.1% from Rs 22,697 crore a year earlier (quarter ended 30 September 2025).",
+        "chunk_id": "filings/WIPRO/results-2026-09-30:p1:1",
+        "reason": "quote does not support claim (Adds inference about profit squeeze)"
+      },
+      {
+        "company": "WIPRO",
+        "agent": "bear",
+        "claim": "Wipro paid $375mn for Olam's Mindsprint, a sizable acquisition that could strain cash flow.",
+        "quote": "Wipro paid $375mn for Olam's Mindsprint, and HCLTech is absorbing nearly 2,000 Guardian India staff.",
+        "chunk_id": "news/WIPRO/c894cdde-fd85-3319-bb2e-323d9c336b82:p1:1",
+        "reason": "quote does not support claim (Adds inference about cash flow strain)"
+      },
       {
         "company": "ADANIPORTS",
         "agent": "bear",
@@ -106,43 +138,17 @@
         "quote": "...net margin slightly lower than Q1 2026...",
         "chunk_id": "news/BAJAJFINSV/2820989c-163a-3447-9012-15175fe2e7d6:p1:1",
         "reason": "quote not found in cited passage"
-      },
-      {
-        "company": "BAJFINANCE",
-        "agent": "bear",
-        "claim": "Management signals caution on revising FY27 guidance despite a 28% profit surge, indicating potential earnings volatility.",
-        "quote": "Bajaj Finance Ltd (BOM:500034) reports a 28% profit surge and record 5 million customer additions, while management signals caution on revising FY27 guidance despite broad-based growth.",
-        "chunk_id": "news/BAJFINANCE/28a444f4-cc81-326b-8501-97035dc25d93:p1:1",
-        "reason": "quote does not support claim (Quote does not mention earnings volatility; claim adds that inference.)"
-      },
-      {
-        "company": "BAJFINANCE",
-        "agent": "bear",
-        "claim": "The record addition of 5 million customers raises expectations that may be hard to sustain in the short term, creating downside risk.",
-        "quote": "Bajaj Finance Ltd (BOM:500034) reports a 28% profit surge and record 5 million customer additions, while management signals caution on revising FY27 guidance despite broad-based growth.",
-        "chunk_id": "news/BAJFINANCE/28a444f4-cc81-326b-8501-97035dc25d93:p1:1",
-        "reason": "quote does not support claim (Quote only states the addition number; claim adds expectations and downside risk not present.)"
-      },
-      {
-        "company": "BHARTIARTL",
-        "agent": "bull",
-        "claim": "Bharti Airtel's revenue rose to Rs\u202f60,878\u202fcrore, up 4.0% from Rs\u202f58,539\u202fcrore YoY in Q3\u202f2026.",
-        "quote": "For the quarter ended 30 September 2026, Bharti Airtel reported revenue of Rs 60,878 crore, up 4.0% from Rs 58,539 crore in the previous quarter (quarter ended 30 June 2026).",
-        "chunk_id": "filings/BHARTIARTL/results-2026-09-30:p1:1",
-        "reason": "quote does not support claim (Claim says YoY but quote is quarter\u2011over\u2011quarter)"
-      },
-      {
-        "company": "CIPLA",
-        "agent": "bear",
-        "claim": "Net profit rose 11.2% quarter\u2011on\u2011quarter to Rs\u202f878\u202fcrore, a modest increase.",
-        "quote": "For the quarter ended 30 September 2026, Cipla reported net profit of Rs 878 crore, up 11.2% from Rs 789 crore in the previous quarter (quarter ended 30 June 2026).",
-        "chunk_id": "filings/CIPLA/results-2026-09-30:p1:0",
-        "reason": "quote not found in cited passage"
       }
     ],
     "note": "Analysts must cite a passage and quote it exactly. Code checks the passage exists, the quote is in it, every number in the claim is in the quote, and an LLM checks the quote supports the claim. Failed claims are removed before the judge sees them."
   },
   "per_company": {
+    "WIPRO": {
+      "n_solid": 3,
+      "n_dropped": 4,
+      "n_claims": 3,
+      "citation_pass_rate": 0.42857142857142855
+    },
     "ADANIPORTS": {
       "n_solid": 3,
       "n_dropped": 3,
@@ -324,85 +330,107 @@
       "citation_pass_rate": 0.6666666666666666
     },
     "ONGC": {
-      "n_solid": 0,
-      "n_dropped": 2,
-      "n_claims": 0,
-      "citation_pass_rate": 0.0
+      "n_solid": 3,
+      "n_dropped": 3,
+      "n_claims": 3,
+      "citation_pass_rate": 0.5
     },
     "POWERGRID": {
-      "n_solid": 0,
-      "n_dropped": 0,
-      "n_claims": 0,
-      "citation_pass_rate": null
+      "n_solid": 2,
+      "n_dropped": 2,
+      "n_claims": 2,
+      "citation_pass_rate": 0.5
     },
     "RELIANCE": {
-      "n_solid": 0,
+      "n_solid": 2,
       "n_dropped": 0,
-      "n_claims": 0,
-      "citation_pass_rate": null
+      "n_claims": 2,
+      "citation_pass_rate": 1.0
     },
     "SBIN": {
-      "n_solid": 0,
-      "n_dropped": 0,
-      "n_claims": 0,
-      "citation_pass_rate": null
+      "n_solid": 2,
+      "n_dropped": 2,
+      "n_claims": 2,
+      "citation_pass_rate": 0.5
     },
     "SHRIRAMFIN": {
       "n_solid": 0,
-      "n_dropped": 0,
+      "n_dropped": 3,
       "n_claims": 0,
-      "citation_pass_rate": null
+      "citation_pass_rate": 0.0
     },
     "SUNPHARMA": {
-      "n_solid": 0,
+      "n_solid": 6,
       "n_dropped": 0,
-      "n_claims": 0,
-      "citation_pass_rate": null
+      "n_claims": 6,
+      "citation_pass_rate": 1.0
     },
     "TATACONSUM": {
-      "n_solid": 0,
+      "n_solid": 2,
       "n_dropped": 0,
-      "n_claims": 0,
-      "citation_pass_rate": null
+      "n_claims": 2,
+      "citation_pass_rate": 1.0
     },
     "TATASTEEL": {
       "n_solid": 0,
-      "n_dropped": 0,
+      "n_dropped": 3,
       "n_claims": 0,
-      "citation_pass_rate": null
+      "citation_pass_rate": 0.0
     },
     "TCS": {
-      "n_solid": 0,
-      "n_dropped": 0,
-      "n_claims": 0,
-      "citation_pass_rate": null
+      "n_solid": 3,
+      "n_dropped": 5,
+      "n_claims": 3,
+      "citation_pass_rate": 0.375
     },
     "TECHM": {
       "n_solid": 0,
-      "n_dropped": 0,
+      "n_dropped": 8,
       "n_claims": 0,
-      "citation_pass_rate": null
+      "citation_pass_rate": 0.0
     },
     "TITAN": {
-      "n_solid": 0,
-      "n_dropped": 0,
-      "n_claims": 0,
-      "citation_pass_rate": null
+      "n_solid": 4,
+      "n_dropped": 3,
+      "n_claims": 4,
+      "citation_pass_rate": 0.5714285714285714
     },
     "ULTRACEMCO": {
-      "n_solid": 0,
-      "n_dropped": 0,
-      "n_claims": 0,
-      "citation_pass_rate": null
-    },
-    "WIPRO": {
-      "n_solid": 0,
-      "n_dropped": 0,
-      "n_claims": 0,
-      "citation_pass_rate": null
+      "n_solid": 1,
+      "n_dropped": 2,
+      "n_claims": 1,
+      "citation_pass_rate": 0.3333333333333333
     }
   },
   "dropped_examples": [
+    {
+      "company": "WIPRO",
+      "agent": "bear",
+      "claim": "Wipro's net profit fell 1.4% YoY, indicating margin pressure.",
+      "chunk_id": "filings/WIPRO/results-2026-09-30:p1:3",
+      "reason": "quote does not support claim (Adds inference about margin pressure)"
+    },
+    {
+      "company": "WIPRO",
+      "agent": "bear",
+      "claim": "Wipro's operating profit rose 7.3% YoY, but the net decline suggests cost pressures.",
+      "chunk_id": "filings/WIPRO/results-2026-09-30:p1:2",
+      "reason": "quote does not support claim (Adds inference about cost pressures)"
+    },
+    {
+      "company": "WIPRO",
+      "agent": "bear",
+      "claim": "Revenue grew 9.1% YoY, yet the profit squeeze may limit upside.",
+      "chunk_id": "filings/WIPRO/results-2026-09-30:p1:1",
+      "reason": "quote does not support claim (Adds inference about profit squeeze)"
+    },
+    {
+      "company": "WIPRO",
+      "agent": "bear",
+      "claim": "Wipro paid $375mn for Olam's Mindsprint, a sizable acquisition that could strain cash flow.",
+      "chunk_id": "news/WIPRO/c894cdde-fd85-3319-bb2e-323d9c336b82:p1:1",
+      "reason": "quote does not support claim (Adds inference about cash flow strain)"
+    },
     {
       "company": "ADANIPORTS",
       "agent": "bear",
@@ -720,17 +748,10 @@
     },
     {
       "company": "ONGC",
-      "agent": "bear",
-      "claim": "Analysts note that ONGC's fair value has edged lower, indicating potential downside pressure on the stock.",
-      "chunk_id": "news/ONGC/a7dcffcb-42c1-3729-8f31-84ebb7811545:p1:0",
-      "reason": "quote does not support claim (Quote mentions fair value edging lower but does not state it indicates downside pressure.)"
-    },
-    {
-      "company": "ONGC",
-      "agent": "bear",
-      "claim": "ONGC announced a $10.5bn plan for deepwater exploration in India, a large capital outlay that could strain cash flows and weigh on short\u2011term performance.",
-      "chunk_id": "news/ONGC/193e465f-fbed-3dcb-bc1d-2204f3324d48:p1:0",
-      "reason": "quote does not support claim (Quote states the $10.5bn plan; claim adds potential cash\u2011flow strain and short\u2011term impact, which are not in the quote.)"
+      "agent": "bull",
+      "claim": "The earnings surprise metric for ONGC is +0.2723, indicating a strong positive earnings beat.",
+      "chunk_id": "quant_snapshot",
+      "reason": "cited passage does not exist"
     }
   ]
 }
